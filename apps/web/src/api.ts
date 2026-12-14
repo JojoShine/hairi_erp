@@ -64,7 +64,7 @@ export const useStore = create<Session>((set, get) => ({
     const current = appHref();
     if (!href.startsWith("/") || href.startsWith("//") || /[\\\u0000-\u0020]/.test(href)) return;
     if (current !== href) window.history[replace ? "replaceState" : "pushState"](null, "", prefix + href);
-    set({ page: pageFromPath(window.location.pathname), href });
+    set({ page: pageFromPath(appPath()), href });
   },
   setDates: (start, end) => {
     const year = get().user?.lunarYear;
