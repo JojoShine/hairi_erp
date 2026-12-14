@@ -1,0 +1,10 @@
+**
+!package.json
+!package-lock.json
+!apps/
+!apps/api/
+!apps/api/package.json
+!apps/api/dist/
+!apps/api/dist/*.js
+!apps/api/migrations/
+!apps/api/migrations/*.sql

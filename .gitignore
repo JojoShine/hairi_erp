@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+var/
+*.log
+
+# Local acceptance material and internal requirements
+/docs/
+/海日化工ERP需求规格.md
+.DS_Store

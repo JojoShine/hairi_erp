@@ -1,0 +1,65 @@
+name: Check and package
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/jojoshine/hairi_erp:sha-${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - run: npm run test:workspace-ui
+      - run: npm run build
+      - name: Build and check API image
+        run: |
+          grep -q '/hairi_erp/assets/' apps/web/dist/index.html
+          docker build --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$IMAGE" .
+          docker run --rm "$IMAGE" node -e "require('pg');require('@nestjs/core');require('./dist/lunarYear').currentYear()"
+      - name: Check migrations and simulated business flow
+        run: |
+          npm run env:init -- --test
+          docker compose --env-file .env.test up -d --wait
+          docker run --rm --network host --env-file .env.test "$IMAGE" node dist/migrate.js
+          docker run --rm --network host --env-file .env.test "$IMAGE" node dist/seed.js
+          docker run -d --name hairi-ci --network host --env-file .env.test -e API_HOST=127.0.0.1 "$IMAGE"
+          curl -fsS --retry 15 --retry-delay 2 --retry-connrefused http://127.0.0.1:3198/api/health
+          node --env-file=.env.test scripts/simulate.mjs
+      - name: Assemble release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          mkdir release
+          docker save "$IMAGE" | gzip -1 > release/api.tar.gz
+          tar -C apps/web/dist -czf release/web.tar.gz .
+          cd release
+          sha256sum *.tar.gz > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          name: hairi-${{ github.sha }}
+          path: release/
+          compression-level: 0
+          retention-days: 7
+      - name: Publish immutable revision tag
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE"

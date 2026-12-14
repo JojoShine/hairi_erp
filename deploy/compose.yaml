@@ -1,0 +1,55 @@
+name: hairi_erp_production
+services:
+  postgres:
+    image: postgres:18-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: hairi_erp
+      POSTGRES_USER: hairi
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      TZ: Asia/Shanghai
+    volumes: [pg:/var/lib/postgresql]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "hairi", "-d", "hairi_erp"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  rustfs:
+    image: rustfs/rustfs@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    restart: unless-stopped
+    environment:
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?}
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_OBS_LOGGER_LEVEL: error
+    ports: ["127.0.0.1:59088:9000"]
+    volumes: [objects:/data]
+  api:
+    image: ${API_IMAGE:?}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rustfs:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgresql://hairi:${POSTGRES_PASSWORD:?}@postgres:5432/hairi_erp
+      WEB_ORIGIN: https://tbtparent.me
+      S3_ENDPOINT: http://rustfs:9000
+      S3_PUBLIC_PREFIX: https://tbtparent.me/hairi_erp/storage
+      S3_BUCKET: hairi-private-attachments
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:?}
+    ports: ["127.0.0.1:3188:3188"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3188/api/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 15s
+      start_interval: 2s
+      start_period: 20s
+      timeout: 5s
+      retries: 4
+volumes:
+  pg:
+  objects:

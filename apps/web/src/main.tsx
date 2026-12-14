@@ -1,0 +1,494 @@
+import React, { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  App as AntApp,
+  Alert,
+  Button,
+  ConfigProvider,
+  Flex,
+  Form,
+  Input,
+  Layout,
+  Menu,
+  Result,
+  Select,
+  Space,
+  Spin,
+  Tag,
+  Tooltip,
+  Typography,
+} from "antd";
+import zhCN from "antd/locale/zh_CN";
+import {
+  ApartmentOutlined,
+  AppstoreOutlined,
+  DashboardOutlined,
+  DatabaseOutlined,
+  FileTextOutlined,
+  LogoutOutlined,
+  MenuFoldOutlined,
+  MenuUnfoldOutlined,
+  SafetyOutlined,
+  ShopOutlined,
+  TeamOutlined,
+  WalletOutlined,
+} from "@ant-design/icons";
+import type { MenuProps } from "antd";
+import dayjs from "dayjs";
+import "dayjs/locale/zh-cn";
+import "antd/dist/reset.css";
+import "./style.css";
+import { api, appHref, appPath, labels, send, User, useStore } from "./api";
+import { useResource } from "./common";
+import type { LunarYear } from "../../api/src/schema";
+import {
+  dictionaryKinds,
+  pageFromPath,
+  pageParent,
+  pagePath,
+  resolvePage,
+  systemSections,
+} from "./navigation";
+import { Dashboard } from "./Dashboard";
+import { Inventory, StockDocuments } from "./Stock";
+import { Finance } from "./Finance";
+import { Tubes } from "./Tubes";
+import { Office } from "./Office";
+import { Dictionary } from "./Dictionary";
+import { System } from "./System";
+import { PageTabs } from "./PageTabs";
+const hairiLogo = new URL("./assets/hairi-logo.png", import.meta.url).href;
+dayjs.locale("zh-cn");
+const { Sider, Header, Content } = Layout;
+const sidebarPalette = {
+  background: "#173c3d",
+  text: "#dcebe7",
+  secondaryText: "#b7ceca",
+  hover: "#244d4b",
+  selected: "#2d6560",
+  focus: "#91d9cb",
+};
+const fieldFocusTokens = {
+  activeShadow: "0 0 0 2px rgba(18, 107, 104, 0.12)",
+  hoverBorderColor: "#6a9e98",
+};
+function Login() {
+  const years = useResource<{ current: number; years: LunarYear[] }>("/auth/years");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const setSession = useStore((s) => s.setSession);
+  return (
+    <Flex align="center" justify="center" className="login-shell">
+      <Space orientation="vertical" size={24} className="login-panel">
+        <div className="login-brand">
+          <span className="brand-mark">
+            <img src={hairiLogo} alt="" width={2172} height={724} />
+          </span>
+          <div>
+            <Typography.Title level={2} className="login-brand-name">
+              海日化工
+            </Typography.Title>
+            <Typography.Text type="secondary">
+              企业资源管理 ERP
+            </Typography.Text>
+          </div>
+        </div>
+        <Typography.Text type="secondary">
+          连接原料、生产、仓储与经营往来
+        </Typography.Text>
+        {error && <Alert type="error" title={error} showIcon />}
+        {years.error && <Alert type="error" title={years.error} action={<Button onClick={years.refresh}>重试</Button>} />}
+        {years.data ? <Form
+          layout="vertical"
+          initialValues={{ lunarYear: years.data.current }}
+          onFinish={async (v: { username: string; password: string; lunarYear: number }) => {
+            setBusy(true);
+            setError("");
+            try {
+              const { token } = await send<{ token: string }>("/auth/login", v);
+              const user = await api<User>("/auth/me", { headers: { Authorization: `Bearer ${token}` } });
+              setSession(token, user);
+            } catch (e) {
+              setError(e instanceof Error ? e.message : "登录失败");
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <Form.Item
+            name="lunarYear"
+            label="农历年度"
+            rules={[{ required: true, message: "请选择农历年度" }]}
+          >
+            <Select
+              size="large"
+              showSearch={{ optionFilterProp: "value" }}
+              placeholder="请选择农历年度"
+              options={years.data.years.map(({ year, start, end }) => ({
+                value: year,
+                label: `${year} 年（${start} 至 ${end}）`,
+              }))}
+            />
+          </Form.Item>
+          <Form.Item
+            name="username"
+            label="用户名"
+            rules={[{ required: true, message: "请输入用户名" }]}
+          >
+            <Input autoComplete="username" size="large" placeholder="请输入用户名" />
+          </Form.Item>
+          <Form.Item
+            name="password"
+            label="密码"
+            rules={[{ required: true, message: "请输入密码" }]}
+          >
+            <Input.Password autoComplete="current-password" size="large" placeholder="请输入密码" />
+          </Form.Item>
+          <Button
+            htmlType="submit"
+            type="primary"
+            block
+            size="large"
+            loading={busy}
+          >
+            登录系统
+          </Button>
+        </Form> : years.loading && <Spin />}
+        <Typography.Text type="secondary">
+          单公司 · 人民币 · 北京时间
+        </Typography.Text>
+      </Space>
+    </Flex>
+  );
+}
+function Shell() {
+  const { token, user, page, href, setPage, setSession } = useStore();
+  const [collapsed, setCollapsed] = useState(false);
+  const [openKeys, setOpenKeys] = useState<string[]>(["warehouse", "raw"]);
+  const [error, setError] = useState("");
+  const displayPage = user ? resolvePage(page, user.permissions) : null;
+  const parent = displayPage ? pageParent(displayPage) : undefined;
+  useEffect(() => {
+    const onPopState = () =>
+      useStore.setState({
+        page: pageFromPath(appPath()),
+        href: appHref(),
+      });
+    window.addEventListener("popstate", onPopState);
+    window.addEventListener("hashchange", onPopState);
+    return () => {
+      window.removeEventListener("popstate", onPopState);
+      window.removeEventListener("hashchange", onPopState);
+    };
+  }, []);
+  useEffect(() => {
+    if (displayPage && (displayPage !== page || appPath() !== pagePath(displayPage))) {
+      const preserveQuery = page === displayPage || page === "dictionary" || page === "system";
+      useStore.getState().navigate(`${pagePath(displayPage)}${preserveQuery ? window.location.search + window.location.hash : ""}`, true);
+    }
+  }, [displayPage, page, href]);
+  useEffect(() => {
+    setOpenKeys((keys) =>
+      collapsed
+        ? []
+        : parent && !keys.includes(parent)
+          ? [...keys, parent]
+          : keys,
+    );
+  }, [collapsed, displayPage, parent]);
+  useEffect(() => {
+    if (token && !user)
+      api<User>("/auth/me")
+        .then((u) => setSession(token, u))
+        .catch((e: unknown) =>
+          setError(e instanceof Error ? e.message : "会话验证失败"),
+        );
+  }, [token, user, setSession]);
+  if (!token) return <Login />;
+  if (!user)
+    return (
+      <Flex align="center" justify="center" style={{ minHeight: "100vh" }}>
+        {error ? (
+          <Alert
+            type="error"
+            title={error}
+            action={
+              <Button onClick={() => setSession(null, null)}>重新登录</Button>
+            }
+          />
+        ) : (
+          <Spin description="正在验证会话" />
+        )}
+      </Flex>
+    );
+  const has = (m: string) => user.permissions.includes(`${m}:view`);
+  const items: MenuProps["items"] = [
+    has("dashboard")
+      ? { key: "dashboard", icon: <DashboardOutlined />, label: "数据看板" }
+      : null,
+    has("raw")
+      ? {
+          key: "raw",
+          icon: <DatabaseOutlined />,
+          label: "原料管理",
+          children: [
+            { key: "raw-in", label: "原料入库" },
+            { key: "raw-out", label: "车间领料与退回" },
+            { key: "raw-stock", label: "原料库存与追溯" },
+          ],
+        }
+      : null,
+    has("warehouse")
+      ? {
+          key: "warehouse",
+          icon: <ShopOutlined />,
+          label: "仓储管理",
+          children: [
+            { key: "inbound", label: "入库登记" },
+            { key: "outbound", label: "出库登记" },
+            { key: "stock", label: "库存查看" },
+          ],
+        }
+      : null,
+    has("finance")
+      ? { key: "finance", icon: <WalletOutlined />, label: "财务管理" }
+      : null,
+    has("tubes")
+      ? { key: "tubes", icon: <AppstoreOutlined />, label: "筒管管理" }
+      : null,
+    has("office")
+      ? { key: "office", icon: <FileTextOutlined />, label: "办公物料" }
+      : null,
+    has("dictionary")
+      ? {
+          key: "dictionary",
+          icon: <ApartmentOutlined />,
+          label: "字典管理",
+          children: dictionaryKinds.map((kind) => ({
+            key: `dictionary/${kind}`,
+            label: labels[kind],
+          })),
+        }
+      : null,
+    has("system")
+      ? {
+          key: "system",
+          icon: <SafetyOutlined />,
+          label: "系统管理",
+          children: systemSections.map(({ key, label }) => ({
+            key: `system/${key}`,
+            label,
+          })),
+        }
+      : null,
+  ].filter((x) => x !== null);
+  const dictionaryKind = dictionaryKinds.find(
+    (kind) => displayPage === `dictionary/${kind}`,
+  );
+  const systemSection = systemSections.find(
+    ({ key }) => displayPage === `system/${key}`,
+  )?.key;
+  const menuToggleLabel = collapsed ? "展开菜单" : "收起菜单";
+  return (
+    <Layout style={{ minHeight: "100vh" }}>
+      <Sider
+        theme="dark"
+        width={228}
+        collapsible
+        collapsed={collapsed}
+        onCollapse={setCollapsed}
+        trigger={null}
+        breakpoint="lg"
+        className="app-sider"
+        style={{ color: sidebarPalette.text }}
+      >
+        <div className="brand">
+          <span className="brand-mark">
+            <img
+              src={hairiLogo}
+              alt={collapsed ? "海日化工" : ""}
+              width={2172}
+              height={724}
+            />
+          </span>
+          {!collapsed && (
+            <span className="brand-name" style={{ color: sidebarPalette.text }}>
+              海日化工
+            </span>
+          )}
+        </div>
+        {!collapsed && (
+          <Typography.Text
+            className="brand-sub"
+            style={{ color: sidebarPalette.secondaryText }}
+          >
+            企业资源管理
+          </Typography.Text>
+        )}
+        <nav id="workspace-navigation" className="app-sider-nav" aria-label="主菜单">
+          <Menu
+            theme="dark"
+            mode="inline"
+            triggerSubMenuAction="click"
+            selectedKeys={displayPage ? [displayPage] : []}
+            openKeys={openKeys}
+            onOpenChange={setOpenKeys}
+            items={items}
+            onClick={({ key }) => setPage(key)}
+          />
+        </nav>
+        <div className="app-sider-footer">
+          <Tooltip title={collapsed ? menuToggleLabel : undefined} placement="right">
+            <Button type="text" className="app-sider-toggle" aria-label={menuToggleLabel}
+              aria-expanded={!collapsed} aria-controls="workspace-navigation"
+              icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+              onClick={() => setCollapsed((value) => !value)}>
+              {!collapsed && menuToggleLabel}
+            </Button>
+          </Tooltip>
+        </div>
+      </Sider>
+      <Layout className="app-workspace">
+        <Header className="app-header">
+          <Space>
+            <Typography.Text strong>运营工作台</Typography.Text>
+            {user.lunarYear && (
+              <Tooltip title={`${user.lunarYear.start} 至 ${user.lunarYear.end}`}>
+                <Tag color="green">农历 {user.lunarYear.year} 年</Tag>
+              </Tooltip>
+            )}
+          </Space>
+          <Space size={16}>
+            <Typography.Text type="secondary">{user.name}</Typography.Text>
+            <Button
+              icon={<LogoutOutlined />}
+              onClick={async () => {
+                try {
+                  await send("/auth/logout");
+                } finally {
+                  setSession(null, null);
+                }
+              }}
+            >
+              退出
+            </Button>
+          </Space>
+        </Header>
+        {displayPage && <PageTabs key={user.id} page={displayPage} user={user} />}
+        <Content key={user.id} className="app-content">
+          {!displayPage ? (
+            <Result
+              status="403"
+              title="暂无可访问的模块"
+              subTitle="请联系管理员分配查看权限"
+            />
+          ) : displayPage === "dashboard" ? (
+            <Dashboard />
+          ) : displayPage === "finance" ? (
+            <Finance />
+          ) : displayPage === "tubes" ? (
+            <Tubes />
+          ) : dictionaryKind ? (
+            <Dictionary key={dictionaryKind} kind={dictionaryKind} />
+          ) : systemSection ? (
+            <System key={systemSection} section={systemSection} />
+          ) : displayPage === "stock" ? (
+            <Inventory key="product" category="product" />
+          ) : displayPage === "raw-stock" ? (
+            <Inventory key="raw" category="raw" />
+          ) : displayPage === "office" ? (
+            <Office />
+          ) : (
+            <StockDocuments key={displayPage} page={displayPage} />
+          )}
+        </Content>
+      </Layout>
+    </Layout>
+  );
+}
+createRoot(document.getElementById("root")!).render(
+  <React.StrictMode>
+    <ConfigProvider
+      locale={zhCN}
+      modal={{
+        classNames: {
+          root: "business-modal",
+          wrapper: "business-modal-wrapper",
+          container: "business-modal-container",
+          header: "business-modal-header",
+          body: "business-modal-body",
+          footer: "business-modal-footer",
+        },
+      }}
+      inputSearch={{
+        styles: ({ props }) => ({
+          root: {
+            height: `var(--ant-control-height${props.size === "small" ? "-sm" : props.size === "large" ? "-lg" : ""})`,
+          },
+          button: {
+            root: { height: "100%" },
+          },
+        }),
+      }}
+      theme={{
+        token: {
+          controlHeight: 38,
+          controlHeightSM: 24,
+          controlHeightLG: 40,
+          colorPrimary: "#126b68",
+          colorInfo: "#126b68",
+          colorBgLayout: "#f2f5f6",
+          colorBorderSecondary: "#e3e9eb",
+          borderRadius: 6,
+          fontFamily:
+            '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif',
+        },
+        components: {
+          Alert: { colorInfoBg: "#f3f8f7", colorInfoBorder: "#cfe3df" },
+          Button: { controlHeight: 32, colorPrimaryBorder: "#6a9e98" },
+          Input: fieldFocusTokens,
+          InputNumber: fieldFocusTokens,
+          DatePicker: fieldFocusTokens,
+          Pagination: { controlHeight: 32, itemSize: 32 },
+          Menu: {
+            itemSelectedBg: "#e7f2f0",
+            itemSelectedColor: "#126b68",
+            darkItemBg: sidebarPalette.background,
+            darkSubMenuItemBg: sidebarPalette.background,
+            darkPopupBg: sidebarPalette.background,
+            darkItemColor: sidebarPalette.text,
+            darkItemHoverBg: sidebarPalette.hover,
+            darkItemHoverColor: "#ffffff",
+            darkItemSelectedBg: sidebarPalette.selected,
+            darkItemSelectedColor: "#ffffff",
+            colorPrimaryBorder: sidebarPalette.focus,
+            boxShadowSecondary: "none",
+          },
+          Select: {
+            optionSelectedBg: "#e7f2f0",
+            optionActiveBg: "#f3f8f7",
+            controlItemBgActiveHover: "#dcece7",
+            hoverBorderColor: "#6a9e98",
+            activeOutlineColor: "rgba(18, 107, 104, 0.12)",
+          },
+          Statistic: { colorTextHeading: "#126b68" },
+          Table: {
+            headerBg: "#eaf4f1",
+            headerColor: "#254d49",
+            rowSelectedBg: "#e9f6f2",
+            rowSelectedHoverBg: "#dcefe8",
+            selectionColumnWidth: 32,
+          },
+          Layout: {
+            headerBg: "#ffffff",
+            siderBg: sidebarPalette.background,
+          },
+        },
+      }}
+    >
+      <AntApp>
+        <Shell />
+      </AntApp>
+    </ConfigProvider>
+  </React.StrictMode>,
+);

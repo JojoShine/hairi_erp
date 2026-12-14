@@ -1,0 +1,28 @@
+{
+  "name": "hairi-erp",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/api",
+    "apps/web"
+  ],
+  "scripts": {
+    "build": "npm run build -w apps/api && npm run build -w apps/web",
+    "typecheck": "npm run typecheck -w apps/api && npm run typecheck -w apps/web",
+    "dev:api": "npm run dev -w apps/api",
+    "dev:web": "npm run dev -w apps/web",
+    "migrate": "npm run migrate -w apps/api",
+    "seed": "npm run seed -w apps/api",
+    "test": "tsx scripts/regression.ts",
+    "test:workspace-ui": "tsx --tsconfig apps/web/tsconfig.json scripts/workspace-ui-regression.ts",
+    "test:warehouse": "tsx scripts/warehouse-regression.ts",
+    "demo:flow": "ERP_TEST_ENV=.env tsx scripts/regression.ts",
+    "backup": "node scripts/backup.mjs",
+    "env:init": "node scripts/init-env.mjs"
+  },
+  "devDependencies": {
+    "tsx": "4.21.0",
+    "typescript": "5.9.3",
+    "@types/node": "24.10.1"
+  }
+}
