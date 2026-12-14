@@ -130,10 +130,7 @@ body {
 .shipment-verification-form > .ant-form-item:last-child {
   margin-block-end: 0;
 }
-.raw-in-list .ant-table-tbody > tr > .ant-table-cell {
-  vertical-align: top;
-}
-.raw-in-list .ant-table-tbody > tr.combined-shipment > .ant-table-cell:not(.shipment-line) {
+.ant-table-tbody > tr > .ant-table-cell {
   vertical-align: middle;
 }
 .raw-in-line-value {

@@ -79,11 +79,11 @@ export function warehouseRecordColumns(page: WarehousePage, actions: (record: Do
       { key: "actions", title: "操作", fixed: "right", width: actionWidth, render: (_, r) => actions(r) }];
   }
   return [
-    { key: "item", title: "货品名称", width: 180, className: "shipment-line", render: (_, r) => lines(r, (_, index) => productionItemName(r, index)) },
-    { key: "spec", title: "规格", width: 150, className: "shipment-line", render: (_, r) => lines(r, (line) => line.spec) },
-    { key: "batch", title: "本次批次", width: 180, className: "shipment-line", render: (_, r) => lines(r, (line) => line.batch) },
-    { key: "quantity", title: "本次件数", width: 130, className: "shipment-line", render: (_, r) => lines(r, (line) => num(line.quantity)) },
-    { key: "weight", title: "本次净重 kg", width: 150, className: "shipment-line", render: (_, r) => lines(r, (line) => num(line.weight)) },
+    { key: "item", title: "货品名称", width: 180, render: (_, r) => lines(r, (_, index) => productionItemName(r, index)) },
+    { key: "spec", title: "规格", width: 150, render: (_, r) => lines(r, (line) => line.spec) },
+    { key: "batch", title: "本次批次", width: 180, render: (_, r) => lines(r, (line) => line.batch) },
+    { key: "quantity", title: "本次件数", width: 130, render: (_, r) => lines(r, (line) => num(line.quantity)) },
+    { key: "weight", title: "本次净重 kg", width: 150, render: (_, r) => lines(r, (line) => num(line.weight)) },
     { key: "party", title: "采购客户", width: 160, render: (_, r) => r.payload.snapshots?.party?.name || "—" },
     { key: "salesperson", title: "销售员", width: 130, render: (_, r) => r.payload.snapshots?.salesperson?.name || "未登记" },
     { key: "warehouse", title: "仓库", width: 150, render: (_, r) => r.payload.snapshots?.warehouse?.name || "—" },
@@ -91,7 +91,7 @@ export function warehouseRecordColumns(page: WarehousePage, actions: (record: Do
     { key: "fulfillment", title: "物流核验状态", width: 180, render: (_, r) => r.kind === "shipment" ? fulfillmentLabel(r) : "—" },
     { key: "logistics", title: "承运商", width: 150, render: (_, r) => r.payload.snapshots?.logistics?.name || "—" },
     { key: "waybill", title: "运单 / 运输车牌", width: 190, render: (_, r) => [r.payload.waybill, r.payload.vehicle].filter(Boolean).join(" / ") || "—" },
-    { key: "unitPrice", title: "单价 元/件", width: 140, hidden: !can("price:view"), className: "shipment-line", render: (_, r) => lines(r, (line) => line.unitPrice ?? "—") },
+    { key: "unitPrice", title: "单价 元/件", width: 140, hidden: !can("price:view"), render: (_, r) => lines(r, (line) => line.unitPrice ?? "—") },
     { key: "total", title: "本次货款", width: 140, hidden: !can("price:view"), render: (_, r) => yuan(r.payload.total) },
     { key: "deposit", title: "筒管押金", width: 140, hidden: !can("price:view"), render: (_, r) => yuan(r.payload.deposit) },
     { key: "operator", title: "操作人员", width: 140, render: (_, r) => r.payload.operator },
@@ -167,7 +167,6 @@ export function WarehouseRecords({ page }: { page: WarehousePage }) {
     </Space>
     <ErrorState error={error || result.error} />
     <ConfigurableTable<Document> key={kind} listKey={`warehouse:records:${kind}`} fallbackListKeys={[`documents:${kind}`, `warehouse:history:${kind}`]}
-      rowClassName={(record) => record.kind === "shipment" && record.payload.lines.length > 1 ? "combined-shipment" : ""}
       className="raw-in-list" rowKey="id" dataSource={result.data?.data.filter((record) => record.kind === kind)} loading={result.loading} columns={warehouseRecordColumns(page, actions, screens.md === false)}
       scroll={{ x: page === "inbound" ? 2800 : 3300 }} pagination={{ current: pageNo, pageSize: 15, total: result.data?.total, onChange: (page) => update({ page: String(page) }) }} />
     {editor && <DocumentEditor {...editor} onClose={() => setEditor(undefined)} onSaved={() => {
