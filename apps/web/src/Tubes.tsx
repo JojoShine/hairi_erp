@@ -230,8 +230,8 @@ export function Tubes() {
           scroll={{ x: priced ? 1830 : 1120 }}
           columns={[
             { key: "business_date", title: "发货日期", dataIndex: "business_date", width: 120 },
-            { key: "customer_name", title: "客户", dataIndex: "customer_name", width: 140 },
-            { key: "item_name", title: "发货货品 / 批次", dataIndex: "item_name", width: 210 },
+            { key: "customer_name", title: "客户", dataIndex: "customer_name", width: 140, onCell: shipmentCell },
+            { key: "item_name", title: "发货货品 / 批次", dataIndex: "item_name", width: 210, onCell: shipmentCell },
             { key: "spec_name", title: "筒管规格", width: 150, render: (_, row) => <TubeSpec name={row.spec_name} spec={row.spec_detail} /> },
             { key: "quantity", title: "发出（个）", dataIndex: "quantity", width: 90, align: "right", render: num },
             { key: "returned", title: "已归还（个）", dataIndex: "returned", width: 105, align: "right", render: num },
