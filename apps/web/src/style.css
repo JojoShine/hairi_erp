@@ -133,6 +133,9 @@ body {
 .raw-in-list .ant-table-tbody > tr > .ant-table-cell {
   vertical-align: top;
 }
+.raw-in-list .ant-table-tbody > tr.combined-shipment > .ant-table-cell:not(.shipment-line) {
+  vertical-align: middle;
+}
 .raw-in-line-value {
   overflow: hidden;
   text-overflow: ellipsis;
