@@ -1,5 +1,5 @@
 import { ConfigurableTable } from "./ConfigurableTable";
-import { useRef, useState } from "react";
+import { type ComponentRef, useRef, useState } from "react";
 import {
   Alert,
   Button,
@@ -182,6 +182,7 @@ export function FinancePaymentPopover({ record, direction = "receipt", payments,
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLSpanElement>(null);
+  const amountInput = useRef<ComponentRef<typeof PrecisionInputNumber>>(null);
   const methods = useResource<{ data: Master[] }>(open ? "/dictionary?kind=method&pageSize=500" : null);
   const [form] = Form.useForm<ReceiptValues>();
   const amount = Form.useWatch("amount", form);
@@ -190,9 +191,14 @@ export function FinancePaymentPopover({ record, direction = "receipt", payments,
   const [requestKey, setKey] = useState(crypto.randomUUID());
   const label = direction === "receipt" ? "回款" : "付款";
   const { busy, run, error, clearError } = useMutation(`${label}登记成功`, false);
-  const close = () => { setOpen(false); trigger.current?.querySelector("button")?.focus(); };
+  const close = () => { setOpen(false); trigger.current?.querySelector("button")?.focus({ preventScroll: true }); };
   if (!canMaintainReceipt()) return null;
   return <span ref={trigger}><Popover trigger="click" placement="bottomRight" open={open} title={`登记${deposit ? "押金" : ""}${label} · ${record.party_name}`}
+    afterOpenChange={(visible) => {
+      if (visible && (document.activeElement === document.body || trigger.current?.contains(document.activeElement))) {
+        amountInput.current?.focus({ preventScroll: true });
+      }
+    }}
     onOpenChange={(next) => {
       if (busy) return;
       setOpen(next);
@@ -211,7 +217,7 @@ export function FinancePaymentPopover({ record, direction = "receipt", payments,
         <Form.Item name="amount" label={`本次${label}金额 元`} extra="金额最多两位小数" rules={[{ required: true },
           { validator: (_, value) => deposit && Number(value) > Number(record.outstanding)
             ? Promise.reject(new Error(`不能超过本行待回押金 ${yuan(record.outstanding)}`)) : Promise.resolve() }]}>
-          <PrecisionInputNumber<string> autoFocus stringMode min="0.01" step="0.01" precision={2} placeholder={`请输入本次${label}金额`} />
+          <PrecisionInputNumber<string> ref={amountInput} stringMode min="0.01" step="0.01" precision={2} placeholder={`请输入本次${label}金额`} />
         </Form.Item>
         {direction === "payment" && <Form.Item name="paymentId" label="付款来源"><Select allowClear placeholder="登记本次实际付款"
           options={payments?.filter((p) => p.party_id === record.party_id && p.direction === direction && Number(p.unallocated) > 0)

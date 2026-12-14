@@ -382,7 +382,9 @@ async function checkStoreAndRendering() {
   const popoverSource = registrationPopover.getText(financeAst);
   assert.match(popoverSource, /<Popover/); assert.match(popoverSource, /onFinish=/);
   assert.doesNotMatch(popoverSource, /<Modal|ConfigurableTable|confirmed|target:|version:/);
-  assert.match(popoverSource, /maxHeight: "65vh"/); assert.match(popoverSource, /autoFocus/);
+  assert.match(popoverSource, /maxHeight: "65vh"/);
+  assert.doesNotMatch(registrationForm, /autofocus/i, "the amount field must not focus before popup positioning");
+  assert.match(popoverSource, /afterOpenChange=[\s\S]*?amountInput\.current\?\.focus\(\{ preventScroll: true \}\)/);
   assert.match(popoverSource, /\/finance\/charges\/\$\{record.id\}\/payments/);
   assert.match(popoverSource, /useMutation\(`\$\{label\}登记成功`, false\)/);
   assert.doesNotMatch(readFileSync("apps/web/src/Finance.tsx", "utf8"), /登记收付款|登记实际收付款|send\("\/finance\/payments"|\/confirm`/);
