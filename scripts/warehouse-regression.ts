@@ -494,11 +494,15 @@ async function main() {
   assert.equal(liveDispatch.payload.deposit, "21.75");
   assert.deepEqual((await state()).lots, beforeTubeEdit.lots);
   assert.deepEqual((await state()).charge_rows, beforeTubeEdit.charge_rows);
-  const depositPayment = { amount: "7.00", businessDate: "2026-12-11", method: method.name, requestKey: randomUUID() };
+  const depositPayment = { issueId: tubeDetails.issues[0]!.id, amount: "7.00", businessDate: "2026-12-11", method: method.name, requestKey: randomUUID() };
+  await req(receiptPath, { ...depositPayment, issueId: undefined }, "POST", 400);
+  await req(receiptPath, { ...depositPayment, issueId: randomUUID() }, "POST", 400);
+  await req(receiptPath, { ...depositPayment, issueId: tubeDetails.issues[1]!.id }, "POST", 400);
   const [registered, repeated] = await Promise.all([
     req<{ id: string }>(receiptPath, depositPayment), req<{ id: string }>(receiptPath, depositPayment),
   ]);
   assert.equal(registered.id, repeated.id);
+  await req(receiptPath, { ...depositPayment, issueId: tubeDetails.issues[1]!.id }, "POST", 400);
   await req(receiptPath, { ...depositPayment, amount: "14.76", requestKey: randomUUID() }, "POST", 400);
   await req(receiptPath, { ...depositPayment, amount: "0.125", requestKey: randomUUID() }, "POST", 400);
   const account = () => req<{ current: DepositAccount; receipts: { id: string; amount: string; version: string; business_date: string }[];
@@ -508,6 +512,7 @@ async function main() {
   assert.deepEqual(received.current, { amount: "21.75", allocated: "7.00", outstanding: "14.75" });
   const correctionPath = `${receiptPath}/${registered.id}/amount`;
   const correction = { amount: "5.25", version: received.receipts[0]!.version, requestKey: randomUUID() };
+  await req(correctionPath, { ...correction, amount: "18.01", requestKey: randomUUID() }, "POST", 400);
   assert.deepEqual(await req(correctionPath, correction), await req(correctionPath, correction));
   await req(correctionPath, { ...correction, requestKey: randomUUID() }, "POST", 409);
   const corrected = await account();
@@ -547,7 +552,7 @@ async function main() {
   assert.deepEqual(sameDetailWithoutPrice.issues, tubeDetail.issues.map(({ unit_price: _price, ...issue }) => issue));
   await req(tubePath, undefined, "GET", 403, noPriceToken);
   const issuePage = (page: number, auth = token) => req<{ total: number; data: {
-    id: string; document_id: string; spec_detail: string | null; quantity: number; amount?: string; shipmentFinancials?: TubeSettlement;
+    id: string; document_id: string; spec_detail: string | null; quantity: number; amount?: string; shipmentFinancials?: TubeSettlement; issueFinancials?: TubeSettlement;
   }[] }>(`/tubes?customerId=${customer.id}&pageSize=1&page=${page}`, undefined, "GET", 200, auth);
   const [firstIssuePage, secondIssuePage, unpricedIssuePage] = await Promise.all([issuePage(1), issuePage(2), issuePage(2, tubeViewer)]);
   assert.equal(firstIssuePage.data.length, 1);
@@ -565,6 +570,22 @@ async function main() {
   assert.equal(unpricedIssuePage.data[0]?.id, secondIssue.id);
   assert.equal(unpricedIssuePage.data[0]?.amount, undefined);
   assert.equal(unpricedIssuePage.data[0]?.shipmentFinancials, undefined);
+  assert.equal(unpricedIssuePage.data[0]?.issueFinancials, undefined);
+  assert.deepEqual(firstIssue.issueFinancials, {
+    totalDeposit: "18.00", amount: "13.50", allocated: "7.25", outstanding: "6.25", returnCredit: "4.50", settled: "11.75",
+  });
+  assert.deepEqual(secondIssue.issueFinancials, {
+    totalDeposit: "3.75", amount: "3.75", allocated: "0.00", outstanding: "3.75", returnCredit: "0.00", settled: "0.00",
+  });
+  const lineHistory = (issueId: string) => req<Awaited<ReturnType<typeof account>>>(receiptPath + "?issueId=" + issueId);
+  assert.equal((await lineHistory(firstIssue.id)).changes.length, 1);
+  assert.deepEqual((await lineHistory(secondIssue.id)).receipts, []);
+  assert.deepEqual((await lineHistory(secondIssue.id)).changes, []);
+  await req(receiptPath + "?issueId=" + randomUUID(), undefined, "GET", 400);
+  await req(receiptPath, { ...depositPayment, amount: "6.26", requestKey: randomUUID() }, "POST", 400);
+  await req(tubePath, { expectedRevision: tubeDetail.revision, waived: false, issues: [
+    { id: firstIssue.id, quantity: 2, unitPrice: "4.50" }, { id: secondIssue.id, quantity: 20, unitPrice: "1.25" },
+  ] }, "PATCH", 400);
   const visiblePage = await req<{ shipments: { data: ShipmentTubes[]; total: number } }>(
     `/tubes?customerId=${customer.id}&pageSize=1&page=2`, undefined, "GET", 200, tubeViewer,
   );
@@ -592,7 +613,13 @@ async function main() {
   assert.deepEqual(emptyFilter.summary, { sent: 0, returned: 0, balance: 0, deposit: "0.00" });
   pass("筒管货品筛选匹配组合发货任一行，整笔展示，归还流水和汇总同步过滤");
 
-  await req(receiptPath, { ...depositPayment, amount: "10.00", requestKey: randomUUID() });
+  await req(receiptPath, { ...depositPayment, amount: "6.25", requestKey: randomUUID() });
+  const simultaneous = await Promise.all([1, 2].map(() => response(receiptPath, {
+    ...depositPayment, issueId: secondIssue.id, amount: "3.75", requestKey: randomUUID(),
+  })));
+  assert.deepEqual(simultaneous.map((r) => r.status).sort(), [201, 400]);
+  assert.equal((await lineHistory(secondIssue.id)).current.allocated, "3.75");
+  pass("多种筒管按明细隔离回款、限额、更正和归还抵扣，并发不超收");
   await req("/tubes/returns", { issueId: secondIssue.id, quantity: 3, businessDate: "2026-12-11", requestKey: randomUUID() });
   const [cashAndReturn] = await shipmentTubes();
   assert.deepEqual(cashAndReturn?.financials, {
@@ -618,6 +645,37 @@ async function main() {
   assert.equal(unchangedPayment.current.allocated, "0.00");
   assert.deepEqual(unchangedPayment.receipts, []);
   pass("五个筒管按每个20元归还抵扣100元，实收流水独立，回款和归还不会重复入账");
+
+  // Pre-migration cash on a mixed shipment has no reliable spec until an operator assigns it.
+  const legacyDoc = await save(make("shipment", [saleLine(waiverLot, "1", "2")], {
+    customerId: customer.id, tubes: [{ specId: tube.id, quantity: 72, unitPrice: "6" }, { specId: secondTube.id, quantity: 72, unitPrice: "8" }],
+  }));
+  const legacyPath = `/tubes/shipments/${legacyDoc.id}/receipts`;
+  const legacyRows = async () => (await req<{data: {id: string; document_id: string; issueFinancials: TubeSettlement}[]}>(reportPath))
+    .data.filter((r) => r.document_id === legacyDoc.id);
+  const pair = await legacyRows();
+  for (const line of pair) await req("/tubes/returns", { issueId: line.id, quantity: 36, businessDate: "2026-12-11", requestKey: randomUUID() });
+  assert.deepEqual((await legacyRows()).map((r) => r.issueFinancials.outstanding), ["216.00", "288.00"]);
+  const legacyReceipt = (await pool.query<{id: string; version: string}>(
+    `INSERT INTO tube_deposit_receipts(document_id,original_amount,amount,business_date,method,created_by,request_key)
+     VALUES($1,120,120,'2026-12-11',$2,$3,$4) RETURNING id,version`, [legacyDoc.id, method.name, me.id, randomUUID()])).rows[0]!;
+  const assignPath = `${legacyPath}/${legacyReceipt.id}/issue`;
+  const assignment = { version: legacyReceipt.version, issueId: pair[1]!.id };
+  const pending = await req<{ pendingReceipts: { id: string; options: { id: string }[] }[] }>(reportPath);
+  assert.deepEqual(pending.pendingReceipts.find((r) => r.id === legacyReceipt.id)?.options.map((o) => o.id), pair.map((r) => r.id));
+  assert.equal((await req<{ pendingReceipts?: unknown }>(reportPath, undefined, "GET", 200, tubeViewer)).pendingReceipts, undefined);
+  await req(legacyPath, { ...depositPayment, issueId: pair[0]!.id, requestKey: randomUUID() }, "POST", 400);
+  await req(assignPath, { ...assignment, issueId: firstIssue.id }, "POST", 400);
+  await req(assignPath, assignment, "POST", 403, tubeViewer);
+  await req(assignPath, assignment);
+  await req(assignPath, assignment);
+  await req(assignPath, { ...assignment, issueId: pair[0]!.id }, "POST", 409);
+  assert.deepEqual((await legacyRows()).map((r) => r.issueFinancials.outstanding), ["216.00", "168.00"]);
+  assert.equal((await req<Awaited<ReturnType<typeof account>>>(legacyPath)).receipts.length, 1);
+  await req("/tubes/returns", { issueId: pair[1]!.id, quantity: 36, businessDate: "2026-12-11", requestKey: randomUUID() });
+  const legacyAccount = (await req<Awaited<ReturnType<typeof account>>>(legacyPath)).current;
+  assert.deepEqual(legacyAccount, { amount: "216.00", allocated: "120.00", outstanding: "216.00" });
+  pass("历史整单回款确认不重复入账，已回款的筒管归还后不抵扣另一行");
 
   const officePath = "/office/movements";
   const officeName = `${stamp}-办公标签`;

@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { Button, Card, Col, DatePicker, Form, Modal, Row, Space, Statistic, Switch, Spin, Tabs, Tag, Typography } from "antd";
+import { Alert, Button, Card, Col, DatePicker, Form, Modal, Row, Select, Space, Statistic, Switch, Spin, Tabs, Tag, Typography } from "antd";
 import dayjs from "dayjs";
 import type { TubeShipmentDetail } from "../../api/src/schema";
 import { can, num, query, send, useStore, yuan, yuanForQuantity } from "./api";
 import { DateFilter, DetailFields, ErrorState, MasterSelect, PageHeading, RefreshButton, useMutation, useResource, businessToday, yearLimits } from "./common";
 import { ConfigurableTable } from "./ConfigurableTable";
-import { FinancePaymentPopover, type FinancePaymentRecord } from "./Finance";
+import { canMaintainReceipt, FinancePaymentPopover, FinanceReceiptModal, type FinancePaymentRecord } from "./Finance";
 import { PrecisionInputNumber } from "./PrecisionInputNumber";
 import { RawRecordDrawer } from "./Stock";
 
@@ -26,7 +26,8 @@ interface TubeRow {
   waived: boolean;
   active: boolean;
   amount?: string;
-  shipmentFinancials?: Pick<FinancePaymentRecord, "amount" | "allocated" | "outstanding"> & {
+  hasReceipts?: boolean;
+  issueFinancials?: Pick<FinancePaymentRecord, "amount" | "allocated" | "outstanding"> & {
     totalDeposit?: string;
     returnCredit?: string;
     settled?: string;
@@ -42,7 +43,18 @@ interface TubeReturn {
   business_date: string;
   refund?: string;
 }
+interface PendingReceipt {
+  id: string;
+  document_id: string;
+  version: string;
+  amount: string;
+  business_date: string;
+  customer: string;
+  items: string;
+  options: { id: string; name: string; quantity: number; unitPrice: string }[];
+}
 interface TubeReport {
+  pendingReceipts?: PendingReceipt[];
   data: TubeRow[];
   total: number;
   summary: { sent: number; returned: number; balance: number; deposit?: string };
@@ -186,6 +198,29 @@ function TubeReturnModal({ row, date, onClose, onSaved }: {
   </Modal>;
 }
 
+function PendingDeposit({ receipt, onSaved }: { receipt: PendingReceipt; onSaved: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [issueId, setIssueId] = useState<string>();
+  const { run, busy, error } = useMutation("历史回款归属已确认");
+  return <>
+    <Alert type="warning" showIcon style={{ marginBottom: "var(--ant-margin-sm)" }}
+      title={`${receipt.customer} · ${receipt.business_date} 的历史押金回款 ${yuan(receipt.amount)} 待确认归属`}
+      description={receipt.items} action={canMaintainReceipt() &&
+        <Button size="small" onClick={() => setOpen(true)}>确认归属</Button>} />
+    <Modal title="确认历史押金回款归属" open={open} confirmLoading={busy} okText="确认归属"
+      okButtonProps={{ disabled: !issueId }} onCancel={() => setOpen(false)}
+      onOk={() => run(() => send(`/tubes/shipments/${receipt.document_id}/receipts/${receipt.id}/issue`,
+        { issueId, version: receipt.version }), () => { setOpen(false); onSaved(); })}>
+      <p>{receipt.customer} · {receipt.items}</p>
+      <p>{receipt.business_date} 已收 {yuan(receipt.amount)}，请核对后选择对应筒管。确认后不会新增回款。</p>
+      <Select style={{ width: "100%" }} placeholder="请选择这笔回款对应的筒管" value={issueId} onChange={setIssueId}
+        options={receipt.options.map((issue, index) => ({ value: issue.id,
+          label: `${index + 1}. ${issue.name} · ${issue.quantity} 个 × ${tubeUnitPrice(issue.unitPrice)}` }))} />
+      <ErrorState error={error} />
+    </Modal>
+  </>;
+}
+
 export function Tubes() {
   const { start, end } = useStore();
   const [customerId, setCustomer] = useState<string>();
@@ -193,16 +228,14 @@ export function Tubes() {
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<TubeRow>();
   const [returning, setReturning] = useState<TubeRow>();
+  const [history, setHistory] = useState<FinancePaymentRecord>();
   const [detail, setDetail] = useState<string>();
   useEffect(() => { setPage(1); }, [start, end]);
   const result = useResource<TubeReport>(`/tubes?${query({ start, end, customerId, itemId, page, pageSize: 15 })}`);
   const priced = can("price:view");
   const rows = result.data?.data ?? [];
-  const rowCounts = new Map<string, number>();
-  for (const row of rows) rowCounts.set(row.document_id, (rowCounts.get(row.document_id) ?? 0) + 1);
-  const shipmentCell = (row: TubeRow, index = 0) => ({
-    rowSpan: rows[index - 1]?.document_id === row.document_id ? 0 : rowCounts.get(row.document_id) ?? 1,
-  });
+  const pending = result.data?.pendingReceipts ?? [];
+  const pendingDocuments = new Set(pending.map((receipt) => receipt.document_id));
   return <>
     <PageHeading title="客户筒管台账" description="按筒管规格查看发出、归还与押金回款"
       actions={<RefreshButton onClick={result.refresh} />} />
@@ -223,15 +256,16 @@ export function Tubes() {
     </Row>
     <Tabs items={[
       { key: "issues", label: "筒管押金回款情况", children: <>
-        {priced && <Typography.Paragraph type="secondary">累计已收含实际回款和归还抵扣，按整笔发货显示。</Typography.Paragraph>}
+        {priced && <Typography.Paragraph type="secondary">每行单独登记押金回款，累计已收包含本行实际回款和归还抵扣。</Typography.Paragraph>}
+        {priced && pending.map((receipt) => <PendingDeposit key={receipt.id} receipt={receipt} onSaved={result.refresh} />)}
         <ConfigurableTable<TubeRow> listKey="tubes:issues" rowKey="id" loading={result.loading}
           dataSource={rows}
           pagination={{ current: page, pageSize: 15, total: result.data?.total, onChange: setPage }}
           scroll={{ x: priced ? 1830 : 1120 }}
           columns={[
             { key: "business_date", title: "发货日期", dataIndex: "business_date", width: 120 },
-            { key: "customer_name", title: "客户", dataIndex: "customer_name", width: 140, onCell: shipmentCell },
-            { key: "item_name", title: "发货货品 / 批次", dataIndex: "item_name", width: 210, onCell: shipmentCell },
+            { key: "customer_name", title: "客户", dataIndex: "customer_name", width: 140 },
+            { key: "item_name", title: "发货货品 / 批次", dataIndex: "item_name", width: 210 },
             { key: "spec_name", title: "筒管规格", width: 150, render: (_, row) => <TubeSpec name={row.spec_name} spec={row.spec_detail} /> },
             { key: "quantity", title: "发出（个）", dataIndex: "quantity", width: 90, align: "right", render: num },
             { key: "returned", title: "已归还（个）", dataIndex: "returned", width: 105, align: "right", render: num },
@@ -239,27 +273,31 @@ export function Tubes() {
             { key: "unit_price", title: "押金单价", hidden: !priced, width: 125, align: "right",
               render: (_, row) => row.unit_price === undefined ? "—" : tubeUnitPrice(row.unit_price) },
             { key: "waived", title: "免押金", width: 90, render: (_, row) => row.waived ? <Tag color="green">是</Tag> : "否" },
-            { key: "totalDeposit", title: "总押金", hidden: !priced, width: 120, align: "right", onCell: shipmentCell,
-              render: (_, row) => row.shipmentFinancials?.totalDeposit === undefined ? "—" : yuan(row.shipmentFinancials.totalDeposit) },
+            { key: "totalDeposit", title: "总押金", hidden: !priced, width: 120, align: "right",
+              render: (_, row) => row.issueFinancials?.totalDeposit === undefined ? "—" : yuan(row.issueFinancials.totalDeposit) },
             { key: "deposit", title: "在客应收押金", hidden: !priced, width: 130, align: "right", render: (_, row) => yuan(row.amount) },
-            { key: "allocated", title: "累计已收押金", hidden: !priced, width: 180, onCell: shipmentCell, render: (_, row) => {
-              const account = row.shipmentFinancials;
+            { key: "allocated", title: "累计已收押金", hidden: !priced, width: 180, render: (_, row) => {
+              const account = row.issueFinancials;
+              if (!account) return "—";
+              const record: FinancePaymentRecord = {
+                id: row.id, document_id: row.document_id, party_id: row.customer_id, party_name: row.customer_name,
+                item_name: `${row.spec_name} · 在客 ${num(row.current_balance)} 个 × ${tubeUnitPrice(row.unit_price ?? "0")} · ${row.item_name}`,
+                business_date: row.business_date, ...account,
+              };
               return <Space orientation="vertical" size={0}>
                 <Space wrap>
-                  {yuan(account?.settled ?? account?.allocated)}
-                  {row.active && account && Number(account.outstanding) > 0 &&
-                    <FinancePaymentPopover deposit record={{
-                      id: row.document_id, document_id: row.document_id, party_id: row.customer_id, party_name: row.customer_name,
-                      item_name: row.item_name, business_date: row.business_date, ...account,
-                    }} onSaved={result.refresh} />}
+                  {yuan(account.settled)}
+                  {row.active && !pendingDocuments.has(row.document_id) && Number(account.outstanding) > 0 &&
+                    <FinancePaymentPopover deposit record={record} onSaved={result.refresh} />}
                 </Space>
-                {Number(account?.returnCredit) > 0 && <Typography.Text type="secondary">
-                  归还抵扣 {yuan(account?.returnCredit)}
+                {row.hasReceipts && <Button type="link" size="small" onClick={() => setHistory(record)}>实际回款 {yuan(account.allocated)}</Button>}
+                {Number(account.returnCredit) > 0 && <Typography.Text type="secondary">
+                  归还抵扣 {yuan(account.returnCredit)}
                 </Typography.Text>}
               </Space>;
             } },
-            { key: "outstanding", title: "待回押金", hidden: !priced, width: 120, onCell: shipmentCell,
-              render: (_, row) => yuan(row.shipmentFinancials?.outstanding) },
+            { key: "outstanding", title: "待回押金", hidden: !priced, width: 120, align: "right",
+              render: (_, row) => pendingDocuments.has(row.document_id) ? <Tag color="orange">待确认归属</Tag> : yuan(row.issueFinancials?.outstanding) },
             { key: "actions", title: "操作", width: 175, render: (_, row) => <Space wrap>
               {can("warehouse:view") && <Button size="small" onClick={() => setDetail(row.document_id)}>查看</Button>}
               {row.active && can("warehouse:view") && can("tubes:post") && Number(row.current_balance) > 0 &&
@@ -284,6 +322,7 @@ export function Tubes() {
           ]} />
       ) },
     ]} />
+    {history && <FinanceReceiptModal deposit key={history.id} record={history} onClose={() => setHistory(undefined)} onSaved={result.refresh} />}
     {editing && <TubeShipmentEditor key={editing.id} row={editing}
       onClose={() => setEditing(undefined)} onSaved={() => { setEditing(undefined); result.refresh(); }} />}
     {returning && <TubeReturnModal key={returning.id} row={returning} date={businessToday()?.format("YYYY-MM-DD") ?? ""}

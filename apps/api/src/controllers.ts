@@ -39,7 +39,7 @@ import {
 } from "./schema";
 import { DocumentsService, mask, master } from "./documents";
 import { allocationInput, chargePaymentInput, FinanceService, paymentInput, shipmentReceiptInput, shipmentReceiptEntryInput, shipmentReceiptAmountInput } from "./finance";
-import { tubeReturnInput, tubeShipmentEditInput, tubeDepositReceiptInput, tubeDepositCorrectionInput, TubesService } from "./tubes";
+import { tubeReturnInput, tubeShipmentEditInput, tubeDepositReceiptInput, tubeDepositAssignmentInput, tubeDepositCorrectionInput, TubesService } from "./tubes";
 import { DashboardService } from "./dashboard";
 import { attachmentInput, AttachmentsService } from "./attachments";
 import { lockDictionaryCodes, nextDictionaryCode } from "./dictionaryCodes";
@@ -497,8 +497,13 @@ export class TubesController {
   @Patch("shipments/:id") editShipment(@Param("id") id: string, @Body() body: unknown, @Req() req: AuthRequest) {
     return this.service.editShipment(uuid.parse(id), tubeShipmentEditInput.parse(body), req.user);
   }
-  @Get("shipments/:id/receipts") receipts(@Param("id") id: string, @Req() req: AuthRequest) {
-    return this.service.receipts(uuid.parse(id), req.user);
+  @Get("shipments/:id/receipts") receipts(@Param("id") id: string, @Req() req: AuthRequest, @Query("issueId") issueId?: string) {
+    return this.service.receipts(uuid.parse(id), req.user, uuid.optional().parse(issueId));
+  }
+  @Post("shipments/:id/receipts/:receiptId/issue") assignReceipt(
+    @Param("id") id: string, @Param("receiptId") receiptId: string, @Body() body: unknown, @Req() req: AuthRequest,
+  ) {
+    return this.service.assignReceipt(uuid.parse(id), uuid.parse(receiptId), tubeDepositAssignmentInput.parse(body), req.user);
   }
   @Post("shipments/:id/receipts") addReceipt(@Param("id") id: string, @Body() body: unknown, @Req() req: AuthRequest) {
     return this.service.addReceipt(uuid.parse(id), tubeDepositReceiptInput.parse(body), req.user);

@@ -105,7 +105,7 @@ async function generate() {
       if (quantity) await api("/tubes/returns", { issueId: tube.id, quantity, businessDate: date(7), requestKey: requestKey(tube.id) });
     }
     if (!waived && i % 4 === 1) await api(`/tubes/shipments/${shipment.id}/receipts`, {
-      amount: "120", method, businessDate: date(8), reason: marker, requestKey: requestKey("deposit") });
+      issueId: detail.issues[0].id, amount: "120", method, businessDate: date(8), reason: marker, requestKey: requestKey("deposit") });
   }
   for (const [index, name] of ["A4 复印纸", "热敏标签纸", "仓库记号笔", "封箱胶带"].entries()) {
     const itemId = await master("office", name, { unit: ["包", "卷", "支", "卷"][index] });

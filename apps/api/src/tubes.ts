@@ -21,7 +21,9 @@ export const tubeReturnInput = z
   })
   .strict();
 const depositAmount = decimal.refine((value) => D(value).decimalPlaces() <= 2, "金额最多两位小数");
+export const tubeDepositAssignmentInput = z.object({ issueId: uuid, version: uuid }).strict();
 export const tubeDepositReceiptInput = z.object({
+  issueId: uuid.optional(),
   amount: depositAmount.refine((value) => D(value).gt(0), "本次回款须大于零"),
   businessDate: date,
   method: z.string().trim().min(1).max(100),
@@ -62,6 +64,7 @@ interface TubeReportIssue extends TubeIssue {
   revision: number;
 }
 interface DepositReceipt {
+  issue_id: string | null;
   id: string;
   document_id: string;
   amount: string;
@@ -78,6 +81,25 @@ function permitDepositWrite(user: User) {
 function outstandingDeposit(amount: string, allocated: string) {
   const balance = D(amount).minus(allocated);
   return balance.gt(0) ? money(balance) : "0.00";
+}
+type BalanceRow = Pick<TubeReportIssue, "id" | "quantity" | "unit_price" | "current_balance">;
+function issueAccount(issue: BalanceRow, allocated: string, active: boolean) {
+  const amount = money(D(issue.current_balance).mul(issue.unit_price));
+  const totalDeposit = money(D(issue.quantity).mul(issue.unit_price));
+  // A return can only offset deposit that cash has not already settled on this line.
+  const returnCredit = active ? outstandingDeposit(totalDeposit, D(amount).gt(allocated) ? amount : allocated) : "0.00";
+  return { totalDeposit, amount, allocated, outstanding: outstandingDeposit(amount, allocated),
+    returnCredit, settled: money(D(allocated).plus(returnCredit)) };
+}
+function shipmentAccount(lines: ReturnType<typeof issueAccount>[], pending: string) {
+  const sum = (key: keyof ReturnType<typeof issueAccount>) => money(lines.reduce((total, line) => total.plus(line[key]), D(0)));
+  const allocated = money(D(sum("allocated")).plus(pending));
+  const unpaid = sum("outstanding");
+  const outstanding = outstandingDeposit(unpaid, pending);
+  const totalDeposit = sum("totalDeposit");
+  // Until a legacy receipt is assigned, count its cash only once in the shipment totals.
+  const returnCredit = outstandingDeposit(sum("returnCredit"), outstandingDeposit(pending, unpaid));
+  return { amount: sum("amount"), allocated, outstanding, totalDeposit, returnCredit, settled: money(D(allocated).plus(returnCredit)) };
 }
 @Injectable()
 export class TubesService {
@@ -145,31 +167,41 @@ export class TubesService {
     const offset = (f.page - 1) * f.pageSize;
     const issuePage = data.slice(offset, offset + f.pageSize);
     const shipmentPage = [...byShipment.values()].slice(offset, offset + f.pageSize);
+    const visibleIssues = new Set(issuePage.map((issue) => issue.document_id));
     const visibleShipments = [...new Set([
-      ...issuePage.map((issue) => issue.document_id),
+      ...visibleIssues,
       ...shipmentPage.map((issues) => issues[0]!.document_id),
     ])];
     const priced = user.permissions.includes("price:view");
     const collection = priced && visibleShipments.length
-      ? await rows<{ document_id: string; allocated: string }>(
-          "SELECT document_id,sum(amount)::text allocated FROM tube_deposit_receipts WHERE document_id=ANY($1::uuid[]) GROUP BY document_id",
-          [visibleShipments], c,
+      ? await rows<Pick<DepositReceipt, "id" | "document_id" | "issue_id" | "amount" | "version" | "business_date">>(
+          `SELECT id,document_id,issue_id,amount,version,business_date FROM tube_deposit_receipts
+           WHERE document_id=ANY($1::uuid[]) ORDER BY created_at,id`, [visibleShipments], c,
         )
       : [];
-    const collected = new Map(collection.map((row) => [row.document_id, row.allocated]));
+    const collected = new Map<string, string>();
+    const pending = new Map<string, string>();
+    const pendingReceipts = [];
+    for (const receipt of collection) {
+      if (receipt.issue_id) {
+        collected.set(receipt.issue_id, money(D(collected.get(receipt.issue_id) ?? 0).plus(receipt.amount)));
+      } else if (D(receipt.amount).gt(0)) {
+        const issues = byShipment.get(receipt.document_id)!;
+        pending.set(receipt.document_id, money(D(pending.get(receipt.document_id) ?? 0).plus(receipt.amount)));
+        if (visibleIssues.has(receipt.document_id)) {
+          pendingReceipts.push({ ...receipt, customer: issues[0]!.customer_name, items: issues[0]!.item_name,
+            options: issues.map((issue) => ({ id: issue.id, name: issue.spec_name, quantity: issue.quantity, unitPrice: issue.unit_price })) });
+        }
+      }
+    }
+    const issueAccounts = new Map<string, ReturnType<typeof issueAccount>>();
     const accounts = new Map(priced ? visibleShipments.map((id) => {
-      const issues = byShipment.get(id)!;
-      const amount = money(issues.reduce((sum, issue) => sum.plus(D(issue.current_balance).mul(issue.unit_price)), D(0)));
-      const allocated = collected.get(id) ?? "0.00";
-      const totalDeposit = money(issues.reduce((sum, issue) => sum.plus(D(issue.quantity).mul(issue.unit_price)), D(0)));
-      // Returned tubes settle only the portion of the issued deposit that cash has not already covered.
-      const returnCredit = issues[0]!.active
-        ? outstandingDeposit(totalDeposit, D(amount).gt(allocated) ? amount : allocated)
-        : "0.00";
-      return [id, {
-        totalDeposit, amount, allocated, outstanding: outstandingDeposit(amount, allocated),
-        returnCredit, settled: money(D(allocated).plus(returnCredit)),
-      }] as const;
+      const lines = byShipment.get(id)!.map((issue) => {
+        const account = issueAccount(issue, collected.get(issue.id) ?? "0.00", issue.active);
+        issueAccounts.set(issue.id, account);
+        return account;
+      });
+      return [id, shipmentAccount(lines, pending.get(id) ?? "0.00")] as const;
     }) : []);
     const shipments = shipmentPage.map((issues) => {
       const first = issues[0]!;
@@ -195,13 +227,16 @@ export class TubesService {
         data: issuePage.map((issue) => ({
           ...issue,
           ...(priced ? {
-            amount: money(D(issue.current_balance).mul(issue.unit_price)),
+            amount: issueAccounts.get(issue.id)!.amount,
+            issueFinancials: issueAccounts.get(issue.id),
+            hasReceipts: collected.has(issue.id),
             shipmentFinancials: accounts.get(issue.document_id),
           } : {}),
         })),
         summary,
         returns,
         shipments: { data: shipments },
+        ...(priced ? { pendingReceipts } : {}),
         note: "归还按原押金单价计算抵扣，与实际回款分开记录。",
       },
       user,
@@ -246,37 +281,41 @@ export class TubesService {
       }, user);
     });
   }
-  private async account(doc: Document, c: PoolClient) {
-    const [totals] = await rows<{ amount: string; allocated: string }>(
-      `SELECT COALESCE((
-        SELECT sum((t.quantity-COALESCE(r.quantity,0))*t.unit_price) FROM tube_issues t
-        LEFT JOIN LATERAL (SELECT sum(quantity) quantity FROM tube_returns WHERE issue_id=t.id) r ON true
-        WHERE t.document_id=$1
-      ),0)::text amount,
-      COALESCE((SELECT sum(amount) FROM tube_deposit_receipts WHERE document_id=$1),0)::text allocated`,
-      [doc.id], c,
+  private async balances(doc: Document, c: PoolClient) {
+    const issues = await rows<BalanceRow & { allocated: string }>(
+      `SELECT t.id,t.quantity,t.unit_price,
+         CASE WHEN $2 THEN t.quantity-COALESCE((SELECT sum(quantity) FROM tube_returns WHERE issue_id=t.id),0) ELSE 0 END AS current_balance,
+         COALESCE((SELECT sum(amount) FROM tube_deposit_receipts WHERE document_id=t.document_id AND issue_id=t.id),0) AS allocated
+       FROM tube_issues t WHERE t.document_id=$1`, [doc.id, doc.status === "posted"], c,
     );
-    const amount = doc.status === "posted" ? money(totals!.amount) : "0.00";
-    const allocated = money(totals!.allocated);
-    return { amount, allocated, outstanding: outstandingDeposit(amount, allocated) };
+    const [unassigned] = await rows<{ amount: string }>(
+      "SELECT COALESCE(sum(amount),0)::text amount FROM tube_deposit_receipts WHERE document_id=$1 AND issue_id IS NULL", [doc.id], c,
+    );
+    const lines = new Map(issues.map((issue) => [issue.id, issueAccount(issue, money(issue.allocated), doc.status === "posted")]));
+    const pending = unassigned!.amount;
+    return { lines, pending, shipment: shipmentAccount([...lines.values()], pending) };
   }
-  async receipts(id: string, user: User) {
+  async receipts(id: string, user: User, issueId?: string) {
     permit(user, "tubes:view");
     permit(user, "price:view");
     return readSnapshot(async (c) => {
       const doc = await this.shipment(id, user, c);
-      const current = await this.account(doc, c);
+      const balances = await this.balances(doc, c);
+      const account = issueId ? balances.lines.get(issueId) : balances.shipment;
+      if (!account) throw new BadRequestException("请选择本笔发货的筒管明细");
+      const { amount, allocated, outstanding } = account;
+      const current = { amount, allocated, outstanding };
       const receipts = await rows(
-        `SELECT r.id,r.amount::text,r.business_date,r.method,r.reference,r.version,r.created_at,u.name operator
-        FROM tube_deposit_receipts r JOIN users u ON u.id=r.created_by WHERE r.document_id=$1
-        ORDER BY r.created_at DESC,r.id DESC`, [id], c,
+        `SELECT r.id,r.issue_id,r.amount::text,r.business_date,r.method,r.reference,r.version,r.created_at,u.name operator
+        FROM tube_deposit_receipts r JOIN users u ON u.id=r.created_by WHERE r.document_id=$1 AND ($2::uuid IS NULL OR r.issue_id=$2)
+        ORDER BY r.created_at DESC,r.id DESC`, [id, issueId], c,
       );
       const changes = await rows(
         `SELECT ch.id,timezone('Asia/Shanghai',ch.created_at)::date::text business_date,ch.before_amount::text,ch.after_amount::text,
           (ch.after_amount-ch.before_amount)::text difference,'更正本次押金回款金额' reason,ch.created_at,u.name operator
         FROM tube_deposit_receipt_changes ch JOIN tube_deposit_receipts r ON r.id=ch.receipt_id
-        JOIN users u ON u.id=ch.created_by WHERE r.document_id=$1 ORDER BY ch.created_at DESC,ch.id DESC`,
-        [id], c,
+        JOIN users u ON u.id=ch.created_by WHERE r.document_id=$1 AND ($2::uuid IS NULL OR r.issue_id=$2) ORDER BY ch.created_at DESC,ch.id DESC`,
+        [id, issueId], c,
       );
       return { current, receipts, changes };
     });
@@ -286,28 +325,52 @@ export class TubesService {
     return transaction(async (c) => {
       await c.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`tube.receipt:${user.id}:${input.requestKey}`]);
       const doc = await this.shipment(id, user, c, true);
+      const { lines, pending } = await this.balances(doc, c);
+      const issueId = input.issueId ?? (lines.size === 1 ? lines.keys().next().value : undefined);
+      const current = issueId && lines.get(issueId);
+      if (!current) throw new BadRequestException("请选择本笔发货的筒管明细");
       const [old] = await rows<DepositReceipt>(
         "SELECT * FROM tube_deposit_receipts WHERE created_by=$1 AND request_key=$2", [user.id, input.requestKey], c,
       );
       if (old) {
-        if (old.document_id !== id || !D(old.original_amount).eq(input.amount) ||
+        if (old.document_id !== id || old.issue_id !== issueId || !D(old.original_amount).eq(input.amount) ||
             old.business_date !== input.businessDate || old.method !== input.method || old.reference !== input.reason)
           throw new BadRequestException("幂等键内容不一致");
         return { id: old.id };
       }
       if (doc.status !== "posted" || input.businessDate < doc.business_date)
         throw new BadRequestException("请选择有效发货记录，回款日期须为发货业务日期或之后");
-      const current = await this.account(doc, c);
+      if (D(pending).gt(0)) throw new BadRequestException("请先确认该出库单的历史押金回款归属");
       if (D(input.amount).gt(current.outstanding)) throw new BadRequestException("本次回款超过待回押金");
       const [method] = await rows("SELECT id FROM masters WHERE kind='method' AND active AND name=$1", [input.method], c);
       if (!method) throw new BadRequestException("请选择有效的结算方式");
       const [receipt] = await rows<{ id: string }>(
-        `INSERT INTO tube_deposit_receipts(document_id,original_amount,amount,business_date,method,reference,created_by,request_key)
-        VALUES($1,$2,$2,$3,$4,$5,$6,$7) RETURNING id`,
-        [id, input.amount, input.businessDate, input.method, input.reason, user.id, input.requestKey], c,
+        `INSERT INTO tube_deposit_receipts(document_id,original_amount,amount,business_date,method,reference,created_by,request_key,issue_id)
+        VALUES($1,$2,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+        [id, input.amount, input.businessDate, input.method, input.reason, user.id, input.requestKey, issueId], c,
       );
-      await audit(c, user.id, "tube.deposit.receipt", receipt!.id, { documentId: id });
+      await audit(c, user.id, "tube.deposit.receipt", receipt!.id, { documentId: id, issueId });
       return { id: receipt!.id };
+    });
+  }
+  async assignReceipt(id: string, receiptId: string, input: z.infer<typeof tubeDepositAssignmentInput>, user: User) {
+    permitDepositWrite(user);
+    return transaction(async (c) => {
+      const doc = await this.shipment(id, user, c, true);
+      const [receipt] = await rows<DepositReceipt>(
+        "SELECT * FROM tube_deposit_receipts WHERE id=$1 AND document_id=$2", [receiptId, id], c,
+      );
+      if (!receipt) throw new NotFoundException("押金回款记录不存在");
+      requireYear(user, receipt.business_date);
+      if (receipt.issue_id === input.issueId) return { id: receiptId };
+      if (receipt.issue_id || receipt.version !== input.version) throw new ConflictException("回款已更新，请刷新后重试");
+      const line = (await this.balances(doc, c)).lines.get(input.issueId);
+      if (!line || doc.status !== "posted") throw new BadRequestException("请选择本笔发货的有效筒管明细");
+      if (D(receipt.amount).plus(line.allocated).gt(line.totalDeposit))
+        throw new BadRequestException("历史回款超过该行总押金，请核对筒管规格");
+      await c.query("UPDATE tube_deposit_receipts SET issue_id=$2,version=gen_random_uuid() WHERE id=$1", [receiptId, input.issueId]);
+      await audit(c, user.id, "tube.deposit.assign", receiptId, { documentId: id, issueId: input.issueId });
+      return { id: receiptId };
     });
   }
   async correctReceipt(id: string, receiptId: string, input: z.infer<typeof tubeDepositCorrectionInput>, user: User) {
@@ -333,7 +396,10 @@ export class TubesService {
       if (receipt.version !== input.version) throw new ConflictException("押金回款已更新，请刷新后重新修改");
       const delta = D(input.amount).minus(receipt.amount);
       if (delta.lt(0)) permit(user, "finance:reverse");
-      const current = await this.account(doc, c);
+      const { lines, pending } = await this.balances(doc, c);
+      if (delta.gt(0) && D(pending).gt(0)) throw new BadRequestException("请先确认该出库单的历史押金回款归属");
+      const current = receipt.issue_id && lines.get(receipt.issue_id);
+      if (!current) throw new BadRequestException("请先确认回款所属筒管明细");
       if (delta.gt(current.outstanding)) throw new BadRequestException("更正后的累计回款超过应收押金");
       const [change] = await rows<{ id: string }>(
         `INSERT INTO tube_deposit_receipt_changes(receipt_id,version,before_amount,after_amount,created_by,request_key)
@@ -360,6 +426,7 @@ export class TubesService {
       const edits = new Map(input.issues.map((issue) => [issue.id, issue]));
       if (issues.length !== input.issues.length || edits.size !== issues.length)
         throw new BadRequestException("请保留本笔发货的所有筒管规格行");
+      const { lines, shipment: current, pending } = await this.balances(doc, c);
       let balance = D(0), issued = D(0);
       const tubes = issues.map((original) => {
         const issue = edits.get(original.id);
@@ -369,13 +436,16 @@ export class TubesService {
         if (issue.quantity < returned) throw new BadRequestException("发出数量不能少于已归还数量");
         if (returned > 0 && (!D(unitPrice).eq(original.unit_price) || input.waived !== !!doc.payload.tubeDepositWaived))
           throw new BadRequestException("筒管已有归还记录，须保留原押金单价和免押金状态");
-        balance = balance.plus(D(unitPrice).mul(issue.quantity - returned));
+        const line = lines.get(original.id)!;
+        const nextLine = D(money(D(unitPrice).mul(issue.quantity - returned)));
+        if (nextLine.lt(line.amount) && nextLine.lt(line.allocated))
+          throw new BadRequestException("更正后该行应收押金低于已登记回款，请先核对押金回款");
+        balance = balance.plus(nextLine);
         issued = issued.plus(D(unitPrice).mul(issue.quantity));
         return { specId: original.spec_id, quantity: issue.quantity, unitPrice };
       });
-      const current = await this.account(doc, c);
       const nextAmount = D(money(balance));
-      if (nextAmount.lt(current.amount) && nextAmount.lt(current.allocated))
+      if (D(pending).gt(0) && nextAmount.lt(current.amount) && nextAmount.lt(current.allocated))
         throw new BadRequestException("更正后应收押金低于已登记回款，请先核对押金回款");
       for (const [index, issue] of issues.entries()) {
         const tube = tubes[index]!;

@@ -103,7 +103,7 @@ interface ReceiptData {
   receipts: ReceiptRecord[];
   changes: ReceiptChange[];
 }
-const canMaintainReceipt = () => ["finance:view", "finance:create", "finance:post", "price:view", "price:edit"].every(can);
+export const canMaintainReceipt = () => ["finance:view", "finance:create", "finance:post", "price:view", "price:edit"].every(can);
 const receiptsPath = (id: string, deposit: boolean) =>
   deposit ? `/tubes/shipments/${id}/receipts` : `/finance/shipments/${id}/receipts`;
 export function receiptRegistrationTotal(current: string, amount?: string) {
@@ -136,7 +136,7 @@ export function receiptRegistrationError(error: unknown) {
 export function ReceiptSummary({ record, deposit = false }: { record: FinancePaymentRecord; deposit?: boolean }) {
   if (!can("price:view")) return null;
   return <Row gutter={[16, 16]} style={{ marginBottom: 20 }}>
-    {[[deposit ? "在客应收押金" : "货款（净应收）", record.amount], [deposit ? "累计已收押金" : "累计已回款", record.allocated], [deposit ? "待回押金" : "还差多少回完", record.outstanding]].map(([title, value]) =>
+    {[[deposit ? "在客应收押金" : "货款（净应收）", record.amount], [deposit ? "实际回款" : "累计已回款", record.allocated], [deposit ? "待回押金" : "还差多少回完", record.outstanding]].map(([title, value]) =>
       <Col xs={24} sm={8} key={title}><Statistic title={title} value={yuan(value)} /></Col>)}
   </Row>;
 }
@@ -199,15 +199,18 @@ export function FinancePaymentPopover({ record, direction = "receipt", payments,
       if (next) { clearError(); form.resetFields(); form.setFieldsValue({ businessDate: businessToday()?.format("YYYY-MM-DD") }); setKey(crypto.randomUUID()); }
     }} content={<div style={{ width: 320, maxWidth: "calc(100vw - 48px)", maxHeight: "65vh", overflowY: "auto", overscrollBehavior: "contain" }}>
       <p>{record.item_name}</p>
+      {deposit && <p>本行待回押金 <strong>{yuan(record.outstanding)}</strong></p>}
       <ReceiptRegistrationPreview current={record.allocated} amount={amount} direction={direction} />
       <Form<ReceiptValues> form={form} layout="vertical" scrollToFirstError={{ focus: true }} initialValues={{ businessDate: businessToday()?.format("YYYY-MM-DD") }}
         onFinish={(values) => run(async () => {
           try {
             const path = direction === "receipt" ? receiptsPath(record.document_id, deposit) : `/finance/charges/${record.id}/payments`;
-            await send(path, { ...values, reason: values.reason ?? "", paymentId: direction === "payment" ? values.paymentId : undefined, method: existing ? undefined : values.method, requestKey });
+            await send(path, { ...values, issueId: deposit ? record.id : undefined, reason: values.reason ?? "", paymentId: direction === "payment" ? values.paymentId : undefined, method: existing ? undefined : values.method, requestKey });
           } catch (error: unknown) { throw new Error(receiptRegistrationError(error)); }
         }, () => { close(); onSaved(); })}>
-        <Form.Item name="amount" label={`本次${label}金额 元`} extra="金额最多两位小数" rules={[{ required: true }]}>
+        <Form.Item name="amount" label={`本次${label}金额 元`} extra="金额最多两位小数" rules={[{ required: true },
+          { validator: (_, value) => deposit && Number(value) > Number(record.outstanding)
+            ? Promise.reject(new Error(`不能超过本行待回押金 ${yuan(record.outstanding)}`)) : Promise.resolve() }]}>
           <PrecisionInputNumber<string> autoFocus stringMode min="0.01" step="0.01" precision={2} placeholder={`请输入本次${label}金额`} />
         </Form.Item>
         {direction === "payment" && <Form.Item name="paymentId" label="付款来源"><Select allowClear placeholder="登记本次实际付款"
@@ -234,7 +237,7 @@ export function FinancePaymentPopover({ record, direction = "receipt", payments,
 export function FinanceReceiptModal({ record, onSaved, onClose, deposit = false, editable = true }: {
   record: ReceiptAccount; onSaved: () => void; onClose: () => void; deposit?: boolean; editable?: boolean;
 }) {
-  const result = useResource<ReceiptData>(receiptsPath(record.document_id, deposit));
+  const result = useResource<ReceiptData>(receiptsPath(record.document_id, deposit) + (deposit ? `?issueId=${record.id}` : ""));
   const current = { ...record, ...result.data?.current };
   const refresh = () => { result.refresh(); onSaved(); };
   if (!can(deposit ? "tubes:view" : "finance:view") || !can("price:view")) return null;
