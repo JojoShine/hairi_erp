@@ -280,17 +280,17 @@ export function financeShipmentColumns({ onView, onReceipt, onSaved, payments }:
 }): TableColumnsType<Charge> {
   return [
     { key: "party_name", title: "客户", dataIndex: "party_name" },
-    { key: "item_name", title: "货品 / 批次（全单）", dataIndex: "item_name" },
+    { key: "item_name", title: "货品 / 批次（全单）", width: 180, dataIndex: "item_name" },
     { key: "sales_amount", hidden: !can("price:view"), title: "销售金额（全单）", dataIndex: "sales_amount", render: yuan },
     { key: "returned", hidden: !can("price:view"), title: "退货 / 调整", dataIndex: "returned", render: yuan },
     { key: "amount", hidden: !can("price:view"), title: "净应收（全单）", dataIndex: "amount", render: yuan },
-    { key: "allocated", hidden: !can("price:view"), title: "累计已回款", render: (_, record) => <Space>
+    { key: "allocated", hidden: !can("price:view"), title: "累计已回款", width: 200, render: (_, record) => <Space wrap>
       {yuan(record.allocated)}
       <FinancePaymentPopover record={record} payments={payments} onSaved={onSaved} />
     </Space> },
     { key: "outstanding", hidden: !can("price:view"), title: "待回款", dataIndex: "outstanding", render: yuan },
     { key: "business_date", title: "出库业务日期", dataIndex: "business_date" },
-    { key: "actions", title: "操作", render: (_, r) => <Space>
+    { key: "actions", title: "操作", width: 140, render: (_, r) => <Space>
       {can("warehouse:view") && <Button size="small" aria-label="查看本笔出库" onClick={() => onView(r.document_id)}>查看</Button>}
       {can("finance:view") && can("price:view") && <Button size="small" aria-label="回款记录与本次回款" onClick={() => onReceipt(r)}>回款</Button>}
     </Space> },
@@ -370,7 +370,7 @@ export function Finance() {
         rowKey="id"
         loading={result.loading}
         dataSource={result.data?.data}
-        scroll={{ x: 900 }}
+        scroll={{ x: 1050 }}
         pagination={{
           current: page,
           pageSize: 15,

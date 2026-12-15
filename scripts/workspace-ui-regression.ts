@@ -437,6 +437,7 @@ async function checkStoreAndRendering() {
     );
   };
   const html = render();
+  assert.doesNotMatch(html, /ant-table-sticky-holder/);
   assert.match(html, /列配置/);
   assert.match(html, /Quantity/);
   assert.match(html, /Edit row/);
@@ -528,6 +529,7 @@ async function checkStoreAndRendering() {
   assert.equal(issueColumns.find((column) => column.key === "actions")?.fixed, "right");
   assert.equal(issueColumns.reduce((sum, column) => sum + Number(column.width), 0), 2540);
   const recordHtml = renderRecords([issueRecord]);
+  assert.match(recordHtml, /ant-table-sticky-holder/);
   assert.match(recordHtml, />备注<[\s\S]*>业务日期<[\s\S]*>实际领料时间<[\s\S]*>操作</);
   for (const heading of ["业务日期", "实际领料时间", "车间", "仓库", "领取 / 接收人员", "部门", "用途", "操作人员", "原料名称", "规格", "批次", "实发数量 / 件", "实发净重 kg", "备注", "操作"])
     assert.ok(recordHtml.includes(`>${heading}<`), `missing issue heading ${heading}`);

@@ -475,6 +475,7 @@ createRoot(document.getElementById("root")!).render(
           Table: {
             headerBg: "#eaf4f1",
             headerColor: "#254d49",
+            stickyScrollBarBg: "#126b68",
             rowSelectedBg: "#e9f6f2",
             rowSelectedHoverBg: "#dcefe8",
             selectionColumnWidth: 32,

@@ -1301,7 +1301,7 @@ export function RawRecordDrawer({ traceId, rootId, rootSummary, history, shipmen
     positions.current.set(currentKey.current, {
       top: body.scrollTop,
       left: body.scrollLeft,
-      tables: Array.from(root.querySelectorAll<HTMLElement>(".ant-table-content"), (table) => table.scrollLeft),
+      tables: Array.from(root.querySelectorAll<HTMLElement>(".ant-table-content, .ant-table-body"), (table) => table.scrollLeft),
       focus: active instanceof HTMLElement && root.contains(active) ? {
         text: active.textContent?.replace(/\s/g, "") ?? "",
         row: active.closest("tr")?.getAttribute("data-row-key") ?? undefined,
@@ -1319,7 +1319,7 @@ export function RawRecordDrawer({ traceId, rootId, rootSummary, history, shipmen
       const saved = positions.current.get(key);
       body.scrollTop = saved?.top ?? 0;
       body.scrollLeft = saved?.left ?? 0;
-      root.querySelectorAll<HTMLElement>(".ant-table-content").forEach((table, index) => {
+      root.querySelectorAll<HTMLElement>(".ant-table-content, .ant-table-body").forEach((table, index) => {
         table.scrollLeft = saved?.tables[index] ?? 0;
       });
       const focus = saved?.focus;

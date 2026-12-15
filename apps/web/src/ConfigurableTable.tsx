@@ -149,7 +149,7 @@ function ColumnTable<T extends object>({
           <Button icon={<SettingOutlined />}>列配置</Button>
         </Popover>
       </Flex>
-      <Table<T> {...props} columns={visible} />
+      <Table<T> sticky={!!props.scroll?.x} {...props} columns={visible} />
     </>
   );
 }

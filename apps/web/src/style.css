@@ -186,12 +186,12 @@ body {
   scrollbar-color: var(--business-scrollbar-thumb) transparent;
 }
 .business-modal-body,
-.raw-in-list.ant-table-wrapper .ant-table-container .ant-table-content {
+.raw-in-list.ant-table-wrapper .ant-table-container .ant-table-body {
   --business-scrollbar-thumb: #b5c5c5;
   --business-scrollbar-thumb-hover: #a5bcbc;
 }
-/* This table has one native scroll container; fixed columns need no sticky bar. */
-.raw-in-list.ant-table-wrapper .ant-table-container .ant-table-content {
+/* Keep the native scrollbar styled when it comes into view below the sticky header. */
+.raw-in-list.ant-table-wrapper .ant-table-container .ant-table-body {
   scrollbar-width: thin;
   scrollbar-color: var(--business-scrollbar-thumb) transparent;
 }
@@ -205,7 +205,7 @@ body {
 }
 @supports (color: color-mix(in srgb, black, white)) {
   .business-modal-body,
-  .raw-in-list.ant-table-wrapper .ant-table-container .ant-table-content {
+  .raw-in-list.ant-table-wrapper .ant-table-container .ant-table-body {
     --business-scrollbar-thumb: color-mix(
       in srgb,
       var(--ant-color-border) 82%,
@@ -238,17 +238,17 @@ body {
   }
   .raw-in-list.ant-table-wrapper
     .ant-table-container
-    .ant-table-content::-webkit-scrollbar {
+    .ant-table-body::-webkit-scrollbar {
     height: var(--ant-padding-sm);
   }
   .raw-in-list.ant-table-wrapper
     .ant-table-container
-    .ant-table-content::-webkit-scrollbar-track {
+    .ant-table-body::-webkit-scrollbar-track {
     background: transparent;
   }
   .raw-in-list.ant-table-wrapper
     .ant-table-container
-    .ant-table-content::-webkit-scrollbar-thumb {
+    .ant-table-body::-webkit-scrollbar-thumb {
     min-width: var(--ant-control-height-sm);
     border-block: var(--ant-padding-xxs) solid transparent;
     border-radius: var(--ant-border-radius-lg);
@@ -257,16 +257,16 @@ body {
   }
   .raw-in-list.ant-table-wrapper
     .ant-table-container
-    .ant-table-content::-webkit-scrollbar-thumb:hover,
+    .ant-table-body::-webkit-scrollbar-thumb:hover,
   .raw-in-list.ant-table-wrapper
     .ant-table-container
-    .ant-table-content::-webkit-scrollbar-thumb:active {
+    .ant-table-body::-webkit-scrollbar-thumb:active {
     background-color: var(--business-scrollbar-thumb-hover);
   }
 }
 @media (forced-colors: active) {
   .business-modal-body,
-  .raw-in-list.ant-table-wrapper .ant-table-container .ant-table-content {
+  .raw-in-list.ant-table-wrapper .ant-table-container .ant-table-body {
     scrollbar-width: auto;
     scrollbar-color: auto;
   }
@@ -277,19 +277,19 @@ body {
   .business-modal-body::-webkit-scrollbar-thumb:active,
   .raw-in-list.ant-table-wrapper
     .ant-table-container
-    .ant-table-content::-webkit-scrollbar,
+    .ant-table-body::-webkit-scrollbar,
   .raw-in-list.ant-table-wrapper
     .ant-table-container
-    .ant-table-content::-webkit-scrollbar-track,
+    .ant-table-body::-webkit-scrollbar-track,
   .raw-in-list.ant-table-wrapper
     .ant-table-container
-    .ant-table-content::-webkit-scrollbar-thumb,
+    .ant-table-body::-webkit-scrollbar-thumb,
   .raw-in-list.ant-table-wrapper
     .ant-table-container
-    .ant-table-content::-webkit-scrollbar-thumb:hover,
+    .ant-table-body::-webkit-scrollbar-thumb:hover,
   .raw-in-list.ant-table-wrapper
     .ant-table-container
-    .ant-table-content::-webkit-scrollbar-thumb:active {
+    .ant-table-body::-webkit-scrollbar-thumb:active {
     all: revert;
   }
 }
