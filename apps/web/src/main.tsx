@@ -22,6 +22,7 @@ import zhCN from "antd/locale/zh_CN";
 import {
   ApartmentOutlined,
   AppstoreOutlined,
+  CarOutlined,
   DashboardOutlined,
   DatabaseOutlined,
   FileTextOutlined,
@@ -30,6 +31,7 @@ import {
   MenuUnfoldOutlined,
   SafetyOutlined,
   ShopOutlined,
+  RiseOutlined,
   TeamOutlined,
   WalletOutlined,
 } from "@ant-design/icons";
@@ -42,6 +44,7 @@ import { api, appHref, appPath, labels, send, User, useStore } from "./api";
 import { useResource } from "./common";
 import type { LunarYear } from "../../api/src/schema";
 import {
+  canViewShipmentReports,
   dictionaryKinds,
   pageFromPath,
   pageParent,
@@ -52,6 +55,7 @@ import {
 import { Dashboard } from "./Dashboard";
 import { Inventory, StockDocuments } from "./Stock";
 import { Finance } from "./Finance";
+import { ShipmentReport } from "./ShipmentReport";
 import { Tubes } from "./Tubes";
 import { Office } from "./Office";
 import { Dictionary } from "./Dictionary";
@@ -253,6 +257,10 @@ function Shell() {
     has("finance")
       ? { key: "finance", icon: <WalletOutlined />, label: "财务管理" }
       : null,
+    ...(canViewShipmentReports(user.permissions) ? [
+      { key: "logistics", icon: <CarOutlined />, label: "物流管理" },
+      { key: "sales", icon: <RiseOutlined />, label: "销售管理" },
+    ] : []),
     has("tubes")
       ? { key: "tubes", icon: <AppstoreOutlined />, label: "筒管管理" }
       : null,
@@ -386,6 +394,8 @@ function Shell() {
             <Dashboard />
           ) : displayPage === "finance" ? (
             <Finance />
+          ) : displayPage === "logistics" || displayPage === "sales" ? (
+            <ShipmentReport key={displayPage} kind={displayPage === "logistics" ? "logistics" : "salesperson"} />
           ) : displayPage === "tubes" ? (
             <Tubes />
           ) : dictionaryKind ? (

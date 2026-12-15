@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { parse } from "dotenv";
 import { Pool } from "pg";
 import { Workbook } from "exceljs-community";
-import type { Document, DocumentInput, Lot, Master, ProductBatch, ProductMovementRecord, TubeShipmentDetail } from "../apps/api/src/schema";
+import type { Document, DocumentInput, Lot, Master, ProductBatch, ProductMovementRecord, TubeShipmentDetail, WorkshopCapacity } from "../apps/api/src/schema";
 
 const env = parse(readFileSync(".env.test"));
 assert.equal(env.COMPOSE_PROJECT_NAME, "hairi_erp_test");
@@ -239,7 +239,7 @@ async function main() {
   await unchanged(() => remove(tubeSale, 400));
   pass("财务确认与筒管归还依赖阻止库存/货款/押金更正和删除，事务完整回滚");
 
-  const allocatedSale = await save(make("shipment", [saleLine(lotB, "1", "4")], { customerId: customer.id }));
+  const allocatedSale = await save(make("shipment", [saleLine(lotB, "1", "4")], { customerId: customer.id, salespersonId: salesperson.id }));
   const allocatedCharge = (await pool.query<{ id: string }>("SELECT id FROM charges WHERE document_id=$1", [allocatedSale.id])).rows[0]!.id;
   await req(`/finance/charges/${allocatedCharge}/confirm`, {});
   const payment = await req<{ id: string }>("/finance/payments", { partyId: customer.id, direction: "receipt", amount: "12",
@@ -300,11 +300,28 @@ async function main() {
   assert.equal((await pool.query("SELECT count(*)::int n FROM lots WHERE id=$1", [unconsumedLot.id])).rows[0].n, 1);
   pass("入库删除反向清零且保留原单、lot、流水和审计");
 
+  const capacityPath = `/dictionary?kind=workshop&withCapacity=1&q=${workshop.name}`;
+  const workshops = await req<{ data: { id: string; capacity: WorkshopCapacity }[] }>(capacityPath);
+  const capacity = workshops.data.find(row => row.id === workshop.id)!.capacity;
+  const production = await req<{ data: Document[]; total: number }>(
+    `/documents?kind=production&status=posted&workshopId=${workshop.id}&pageSize=500`,
+  );
+  assert.equal(capacity.count, production.total);
+  assert.ok(production.data.some(d => d.id === inbound.id));
+  assert.ok(!production.data.some(d => d.id === unconsumed.id));
+  for (const field of ["quantity", "weight"] as const) {
+    const lines = production.data.flatMap(d => d.payload.lines);
+    assert.equal(Math.round(Number(capacity[field]) * 1000),
+      lines.reduce((sum, line) => sum + Math.round(Number(line[field]) * 1000), 0));
+  }
+  pass("车间实际产能与有效生产入库记录一致，按更正后数量和净重汇总并排除撤销单");
+
   const password = `Wh-${randomUUID()}!`;
   const role = await req<{ id: string }>("/system/roles", { name: `${stamp}-weak`, permissions: ["warehouse:view", "warehouse:edit"] });
   const weak = await req<{ id: string }>("/system/users", { username: `wh_${stamp.slice(3)}_weak`, name: "仓储弱权限", password, roleIds: [role.id], customerIds: null, warehouseIds: null, workshopIds: null });
   assert.ok(weak.id);
   const weakToken = (await req<{ token: string }>("/auth/login", { username: `wh_${stamp.slice(3)}_weak`, password })).token;
+  await req(capacityPath, undefined, "GET", 403, weakToken);
   await req("/documents/warehouse/save", make(), "POST", 403, weakToken);
   await req(`/documents/${financeSale.id}/warehouse/delete`, { expectedRevision: financeSale.payload.warehouseRevision, reason: "拒绝弱权限" }, "POST", 403, weakToken);
   await req(`/documents/${financeSale.id}/warehouse/ship`, { logisticsId: logistics.id, waybill: "不应核验", expectedRevision: financeSale.payload.warehouseRevision }, "POST", 403, weakToken);
@@ -736,6 +753,17 @@ async function main() {
   assert.equal(Number(costs.summary.amount), 20.34);
   assert.equal(Number(costs.summary.prepaid), 12.34);
   assert.equal(Number(costs.summary.collect), 8);
+  const reportPathFor = (kind: string, id: string) => `/documents/shipment-report?kind=${kind}&ownerId=${id}&pageSize=1`;
+  const freightReport = reportPathFor("logistics", carrier.id);
+  await req(freightReport, undefined, "GET", 403, weakToken);
+  await req("/documents/shipment-report?kind=customer", undefined, "GET", 400);
+  assert.deepEqual(await req(freightReport), costs);
+  const excluded = await req<Report>(freightReport + "&end=2026-12-10");
+  assert.equal(excluded.total, 0);
+  assert.deepEqual(excluded.data, []);
+  const allCarriers = await req<Report>("/documents/shipment-report?kind=logistics&pageSize=1");
+  assert.ok(allCarriers.total > costs.total);
+  assert.equal(allCarriers.data.length, 1);
   await remove(secondFreight);
   const costsAfter = await req<Report>(freightPath);
   assert.equal(costsAfter.total, 1);
@@ -744,6 +772,28 @@ async function main() {
   const salesReport = await req<Report>(`/dictionary/${agent.id}/shipments?kind=salesperson`);
   assert.equal(salesReport.total, 1);
   assert.equal(Number(salesReport.summary.amount), 7.52);
+  type SalesPage = { summary: { gross: string; returned: string; received: string; outstanding: string; weight: string };
+    data: { owner_name: string; id: string; quantity: string; amount: string }[] };
+  const salesPage = await req<SalesPage>(reportPathFor("salesperson", agent.id));
+  assert.equal(salesPage.data[0]?.owner_name, agent.name);
+  assert.equal(salesPage.data[0]?.id, kgSale.id);
+  assert.equal(Number(salesPage.data[0]?.quantity), 4);
+  assert.equal(Number(salesPage.summary.weight), 6.02);
+  assert.equal(Number(salesPage.summary.gross), 9.04);
+  assert.equal(Number(salesPage.summary.returned), -1.52);
+  assert.equal(Number(salesPage.summary.outstanding), 7.52);
+  const paid = await req<SalesPage>(reportPathFor("salesperson", salesperson.id));
+  assert.equal(Number(paid.summary.received), 12);
+  const reportRole = await req<{ id: string }>("/system/roles", {
+    name: `${stamp}-reports`, permissions: ["warehouse:view", "finance:view", "price:view"],
+  });
+  const reportUser = `wh_${stamp.slice(3)}_reports`;
+  await req("/system/users", { username: reportUser, name: "财务报表", password, roleIds: [reportRole.id],
+    customerIds: [customer.id], warehouseIds: [warehouse.id], workshopIds: null });
+  const reportToken = (await req<{ token: string }>("/auth/login", { username: reportUser, password })).token;
+  assert.deepEqual(await req(reportPathFor("salesperson", agent.id), undefined, "GET", 200, reportToken), salesPage);
+  await req(freightPath, undefined, "GET", 403, reportToken);
+  pass("物流和销售管理按单位、销售员与日期过滤，整单汇总不受分页影响，退货与实收分开核算");
   const byAgent = await req<{ data: { shipments: Report["summary"] }[] }>(`/dictionary?kind=salesperson&withShipments=1&q=${agent.name}`);
   assert.equal(Number(byAgent.data[0]!.shipments.amount), 7.52);
   pass("按净重逐行舍入、改价与原单退货、组合出库运费不重复、分结算方式合计与权限");

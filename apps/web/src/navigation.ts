@@ -45,7 +45,13 @@ export function pageParent(page: string) {
     : undefined;
 }
 
+export function canViewShipmentReports(permissions: readonly string[]) {
+  return permissions.includes("warehouse:view") &&
+    (permissions.includes("dictionary:view") || permissions.includes("finance:view"));
+}
+
 export function resolvePage(page: string, permissions: readonly string[]) {
+  if ((page === "logistics" || page === "sales") && canViewShipmentReports(permissions)) return page;
   const normalized =
     page === "dictionary"
       ? "dictionary/customer"

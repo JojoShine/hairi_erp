@@ -20,6 +20,8 @@ const titles: Record<string, string> = {
   outbound: "出库登记",
   stock: "库存查看",
   finance: "财务管理",
+  logistics: "物流管理",
+  sales: "销售管理",
   tubes: "筒管管理",
   office: "办公物料",
 };

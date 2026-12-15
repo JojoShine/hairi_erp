@@ -146,6 +146,14 @@ const permissions = [
 const stock = allowedTab("/stock?q=abc#balance", permissions)!,
   raw = allowedTab("/raw-in?status=draft", permissions)!;
 assert.equal(allowedTab("/finance", permissions), null);
+for (const [page, name] of [["logistics", "物流管理"], ["sales", "销售管理"]] as const) {
+  assert.equal(pageTitle(page), name);
+  assert.equal(allowedTab("/" + page, ["dictionary:view", "warehouse:view"])?.page, page);
+  assert.equal(allowedTab("/" + page, ["finance:view", "warehouse:view"])?.page, page);
+  assert.equal(allowedTab("/" + page, ["finance:view"]), null);
+  assert.equal(allowedTab("/" + page, ["dictionary:view"]), null);
+  assert.equal(allowedTab("/" + page, ["warehouse:view"]), null);
+}
 assert.equal(pageTitle("dictionary/warehouse"), "仓库");
 assert.equal(allowedTab("/dictionary/warehouse", ["dictionary:view"])?.page, "dictionary/warehouse");
 assert.equal(allowedTab("/dictionary/warehouse", ["warehouse:view"]), null);
@@ -296,6 +304,7 @@ async function checkStoreAndRendering() {
     assert.ok(list.includes(`placeholder="搜索${name}"`));
     assert.ok(list.includes(`>${createTitle}<`));
     assert.doesNotMatch(list, /新增档案|编码|规格 \/ 联系人/);
+    assert.doesNotMatch(list, /本年度产能/);
     const form = renderToStaticMarkup(React.createElement(DictionaryFormBody, { kind, createTitle }));
     assert.deepEqual([...form.matchAll(/placeholder="请输入([^"]+)"/g)].map((match) => match[1]),
       [name, ...fields, "备注"]);
@@ -303,9 +312,22 @@ async function checkStoreAndRendering() {
   }
   useStore.setState({ user: { ...user, permissions: ["dictionary:view", "warehouse:view", "price:view"] } });
   const carriers = renderToStaticMarkup(React.createElement(Dictionary, { kind: "logistics" }));
-  assert.match(carriers, /物流明细[\s\S]*物流费用合计/);
+  assert.doesNotMatch(carriers, /物流明细|物流费用合计/);
   const agents = renderToStaticMarkup(React.createElement(Dictionary, { kind: "salesperson" }));
-  assert.match(agents, /销售明细[\s\S]*销售净额合计/);
+  assert.doesNotMatch(agents, /销售明细|销售净额合计/);
+  const { ShipmentReport } = await import("../apps/web/src/ShipmentReport");
+  const report = (kind: "logistics" | "salesperson") => renderToStaticMarkup(React.createElement(ShipmentReport, { kind }));
+  assert.match(report("logistics"), /物流管理[\s\S]*全部物流单位[\s\S]*物流费用合计[\s\S]*现结费用[\s\S]*到付费用[\s\S]*发货货品/);
+  assert.match(report("salesperson"), /销售管理[\s\S]*全部销售员[\s\S]*销售金额[\s\S]*退货冲减[\s\S]*销售净额/);
+  assert.doesNotMatch(report("salesperson"), /累计已回款|待回款/);
+  const workshops = renderToStaticMarkup(React.createElement(Dictionary, { kind: "workshop" }));
+  assert.match(workshops, /本年度产能/);
+  assert.doesNotMatch(workshops, /销售明细|物流明细/);
+  useStore.setState({ user: { ...user, permissions: ["dictionary:view", "warehouse:view", "price:view", "finance:view"] } });
+  assert.match(report("salesperson"), /累计已回款[\s\S]*待回款/);
+  useStore.setState({ user: { ...user, permissions: ["dictionary:view", "warehouse:view"] } });
+  assert.doesNotMatch(report("logistics"), /物流费用|现结费用|到付费用/);
+  assert.doesNotMatch(report("salesperson"), /销售金额|退货冲减|累计已回款|待回款/);
   useStore.setState({ user: beforeDictionaryUser });
   const { ConfigurableTable } =
     await import("../apps/web/src/ConfigurableTable");
@@ -1872,6 +1894,7 @@ async function checkStoreAndRendering() {
 // Inventory of every actual table: shared lists must have explicit stable column keys.
 const expected: Record<string, number[]> = {
   Dictionary: [2, 0],
+  ShipmentReport: [1, 0],
   System: [3, 0],
   Finance: [3, 0],
   Tubes: [2, 0],
