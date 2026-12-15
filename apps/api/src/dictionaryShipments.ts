@@ -35,12 +35,15 @@ export interface DictionaryShipment {
 }
 
 export async function dictionaryShipments(kind: Kind, ids: string[] | undefined, user: User,
-  page?: Pick<Filters, "page" | "pageSize" | "start" | "end">) {
+  page?: Pick<Filters, "page" | "pageSize" | "start" | "end"> | { all: true; start: string; end: string }) {
   if (!user.permissions.includes("finance:view")) permit(user, "dictionary:view");
   permit(user, "warehouse:view");
   const priced = user.permissions.includes("price:view");
   const logistics = kind === "logistics";
-  const receipts = !logistics && priced && user.permissions.includes("finance:view");
+  const exporting = page && "all" in page;
+  if (exporting) permit(user, "warehouse:export");
+  const receipts = !logistics && priced && user.permissions.includes("finance:view")
+    && (!exporting || user.permissions.includes("finance:export"));
   const field = logistics ? "logisticsId" : "salespersonId";
   const owner = `coalesce(d.payload->>'${field}',d.payload#>>'{snapshots,${kind},id}')`;
   const values: unknown[] = [];
@@ -75,20 +78,20 @@ export async function dictionaryShipments(kind: Kind, ids: string[] | undefined,
         count(*) FILTER(WHERE amount IS NULL)::int missing` : ""}
     FROM records ${ids ? "GROUP BY owner" : ""} HAVING count(*)>0`, values);
   if (!page) return { summaries };
+  const pagination = exporting ? "" : `LIMIT $${values.push(page.pageSize)} OFFSET $${values.push((page.page - 1) * page.pageSize)}`;
   const data = await rows<DictionaryShipment>(`${shipments}
     SELECT t.id,business_date,payload#>>'{snapshots,party,name}' customer,
       coalesce(payload#>>'{snapshots,${kind},name}',m.name) owner_name,
       payload->>'waybill' waybill,payload->>'vehicle' vehicle,payload->>'freightMethod' "freightMethod",
       goods.items,goods.quantity,goods.weight${priced ? ",amount::text" : ""}${priced && !logistics ? ",gross::text,returned::text" : ""}
       ${receipts ? ",received::text,(amount-received)::text outstanding" : ""}
-    FROM (SELECT * FROM records ORDER BY business_date DESC,number DESC
-      LIMIT $${values.length + 1} OFFSET $${values.length + 2}) t
+    FROM (SELECT * FROM records ORDER BY business_date DESC,number DESC ${pagination}) t
     LEFT JOIN masters m ON m.id::text=t.owner AND m.kind='${kind}'
     CROSS JOIN LATERAL (
       SELECT string_agg(concat_ws(' / ',coalesce(line->>'itemName',payload->'snapshots'->('item'||(n-1)) ->>'name'),
         line->>'batch'),'；' ORDER BY n) items,sum((line->>'quantity')::numeric)::text quantity,
         sum((line->>'weight')::numeric)::text weight
       FROM jsonb_array_elements(payload->'lines') WITH ORDINALITY l(line,n)
-    ) goods ORDER BY business_date DESC,number DESC`, [...values, page.pageSize, (page.page - 1) * page.pageSize]);
+    ) goods ORDER BY business_date DESC,number DESC`, values);
   return { summaries, data };
 }

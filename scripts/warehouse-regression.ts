@@ -661,12 +661,17 @@ async function main() {
     `INSERT INTO tube_deposit_receipts(document_id,original_amount,amount,business_date,method,created_by,request_key)
      VALUES($1,120,120,'2026-12-11',$2,$3,$4) RETURNING id,version`, [legacyDoc.id, method.name, me.id, randomUUID()])).rows[0]!;
   const statementPath = `/finance/customer-statement?customerId=${customer.id}&start=2026-12-11&end=2026-12-11`;
-  const downloadStatement = async () => {
-    const exported = await fetch(base + statementPath, { headers: { Authorization: `Bearer ${token}` } });
+  const downloadWorkbook = async (path: string, auth = token) => {
+    const exported = await fetch(base + path, { headers: { Authorization: `Bearer ${auth}` } });
     assert.equal(exported.status, 200);
     assert.match(exported.headers.get("content-type")!, /spreadsheetml.sheet/);
+    assert.match(exported.headers.get("cache-control")!, /no-store/);
     const workbook = new Workbook();
     await workbook.xlsx.load(Buffer.from(await exported.arrayBuffer()));
+    return workbook;
+  };
+  const downloadStatement = async () => {
+    const workbook = await downloadWorkbook(statementPath);
     const sheet = workbook.getWorksheet("客户对账单")!;
     assert.equal(sheet.getCell("A1").value, `2026年海日-${customer.name}对账单`);
     return sheet;
@@ -747,6 +752,18 @@ async function main() {
   const allCarriers = await req<Report>("/documents/shipment-report?kind=logistics&pageSize=1");
   assert.ok(allCarriers.total > costs.total);
   assert.equal(allCarriers.data.length, 1);
+  const exportPath = (kind: string, id: string) =>
+    `/documents/shipment-report/export?kind=${kind}&ownerId=${id}&start=2026-12-11&end=2026-12-11`;
+  const freightExport = exportPath("logistics", carrier.id);
+  const freightSheet = (await downloadWorkbook(freightExport)).getWorksheet("物流明细")!;
+  assert.equal(freightSheet.rowCount, costs.total + 4);
+  assert.match(freightSheet.getCell("A2").text, /现结 12.34.*到付 8.00/);
+  assert.deepEqual([4, 5].map(n => freightSheet.getCell("A" + n).value), [carrier.name, carrier.name]);
+  assert.deepEqual([4, 5].map(n => freightSheet.getCell("H" + n).value).sort((a, b) => Number(a) - Number(b)), [8, 12.34]);
+  assert.equal(freightSheet.getCell("H6").result, 20.34);
+  assert.equal(freightSheet.getCell("B6").result, 2);
+  await req(freightExport.replaceAll("2026-12-11", "2026-12-10"), undefined, "GET", 400);
+  await req(freightExport.replace("start=2026-12-11", "start=2026-01-01"), undefined, "GET", 400);
   await remove(secondFreight);
   const costsAfter = await req<Report>(freightPath);
   assert.equal(costsAfter.total, 1);
@@ -776,6 +793,27 @@ async function main() {
   const reportToken = (await req<{ token: string }>("/auth/login", { username: reportUser, password })).token;
   assert.deepEqual(await req(reportPathFor("salesperson", agent.id), undefined, "GET", 200, reportToken), salesPage);
   await req(freightPath, undefined, "GET", 403, reportToken);
+  const salesExport = exportPath("salesperson", agent.id);
+  await req(salesExport, undefined, "GET", 403, reportToken);
+  await req(freightExport, undefined, "GET", 403, reportToken);
+  const salesSheet = (await downloadWorkbook(salesExport)).getWorksheet("销售明细")!;
+  assert.equal(salesSheet.rowCount, 5);
+  assert.equal(salesSheet.getCell("A4").value, agent.name);
+  assert.ok(salesSheet.getCell("C4").text.includes(kgOther.batch));
+  assert.deepEqual(["D", "E", "F", "G", "H", "I", "J"].map(c => salesSheet.getCell(c + "4").value), [4, 6.02, 9.04, -1.52, 7.52, 0, 7.52]);
+  assert.equal(salesSheet.getCell("J5").result, 7.52);
+  const exportRole = await req<{ id: string }>("/system/roles", {
+    name: `${stamp}-export`, permissions: ["warehouse:view", "warehouse:export", "finance:view", "price:view"],
+  });
+  const exportUser = reportUser + "_export";
+  await req("/system/users", { username: exportUser, name: "仓库导出", password, roleIds: [exportRole.id],
+    customerIds: [customer.id], warehouseIds: [warehouse.id], workshopIds: null });
+  const exportToken = (await req<{ token: string }>("/auth/login", { username: exportUser, password })).token;
+  const limited = (await downloadWorkbook(salesExport, exportToken)).getWorksheet("销售明细")!;
+  assert.equal(limited.getCell("H3").value, "销售净额");
+  assert.equal(limited.getCell("I3").value, "出库日期");
+  assert.equal(limited.columnCount, 9);
+  pass("物流、销售导出按筛选统计全部发货，组合单运费只计一次，回款列受财务导出权限控制");
   pass("物流和销售管理按单位、销售员与日期过滤，整单汇总不受分页影响，退货与实收分开核算");
   const byAgent = await req<{ data: { shipments: Report["summary"] }[] }>(`/dictionary?kind=salesperson&withShipments=1&q=${agent.name}`);
   assert.equal(Number(byAgent.data[0]!.shipments.amount), 7.52);

@@ -320,6 +320,10 @@ async function checkStoreAndRendering() {
   assert.match(report("logistics"), /物流管理[\s\S]*全部物流单位[\s\S]*物流费用合计[\s\S]*现结费用[\s\S]*到付费用[\s\S]*发货货品/);
   assert.match(report("salesperson"), /销售管理[\s\S]*全部销售员[\s\S]*销售金额[\s\S]*退货冲减[\s\S]*销售净额/);
   assert.doesNotMatch(report("salesperson"), /累计已回款|待回款/);
+  assert.doesNotMatch(report("logistics") + report("salesperson"), /导出物流明细|导出销售明细/);
+  useStore.setState({ user: { ...user, permissions: ["finance:view", "warehouse:view", "warehouse:export"] } });
+  assert.match(report("logistics"), /导出物流明细/);
+  assert.match(report("salesperson"), /导出销售明细/);
   useStore.setState({ user: { ...user, permissions: ["dictionary:view", "dictionary:edit", "warehouse:view"] } });
   const workshops = renderToStaticMarkup(React.createElement(Dictionary, { kind: "workshop" }));
   assert.doesNotMatch(workshops, /本年度产能|维护日计划|入库记录|销售明细|物流明细/);

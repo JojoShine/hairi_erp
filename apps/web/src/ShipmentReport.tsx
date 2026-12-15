@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
+import { DownloadOutlined } from "@ant-design/icons";
 import { Button, Card, Col, Row, Space, Statistic } from "antd";
 import type { DictionaryShipment, ShipmentSummary } from "../../api/src/dictionaryShipments";
-import { can, freightLabel, num, Page, query, useStore, yuan } from "./api";
-import { DateFilter, ErrorState, MasterSelect, PageHeading, RefreshButton, useResource } from "./common";
+import { can, downloadExcel, freightLabel, num, Page, query, useStore, yuan } from "./api";
+import { DateFilter, ErrorState, MasterSelect, PageHeading, RefreshButton, useMutation, useResource } from "./common";
 import { ConfigurableTable } from "./ConfigurableTable";
 import { RawRecordDrawer } from "./Stock";
 
@@ -16,8 +17,11 @@ export function ShipmentReport({ kind }: { kind: "logistics" | "salesperson" }) 
   const [page, setPage] = useState(1);
   const [detail, setDetail] = useState<DictionaryShipment>();
   useEffect(() => { setPage(1); }, [start, end]);
+  const filters = { kind, ownerId, start, end };
+  const exportName = logistics ? "物流明细" : "销售明细";
+  const { busy, run } = useMutation("已生成" + exportName);
   const result = useResource<Page<DictionaryShipment> & { summary?: ShipmentSummary }>(
-    `/documents/shipment-report?${query({ kind, ownerId, start, end, page, pageSize: 15 })}`,
+    `/documents/shipment-report?${query({ ...filters, page, pageSize: 15 })}`,
   );
   const report = result.error ? undefined : result.data;
   const summary = report?.summary;
@@ -40,7 +44,13 @@ export function ShipmentReport({ kind }: { kind: "logistics" | "salesperson" }) 
     <PageHeading title={logistics ? "物流管理" : "销售管理"}
       description={logistics ? "按出库日期统计已关联物流单位的发货，组合出库只计一次运费"
         : "按出库日期统计已关联销售员的发货，销售净额已扣除关联退货"}
-      actions={<RefreshButton onClick={result.refresh} />} />
+      actions={<>
+        {can("warehouse:export") && <Button icon={<DownloadOutlined />} loading={busy} disabled={result.loading || !report?.total}
+          onClick={() => run(() => downloadExcel(`/documents/shipment-report/export?${query(filters)}`, exportName))}>
+          导出{exportName}
+        </Button>}
+        <RefreshButton onClick={result.refresh} />
+      </>} />
     <Space wrap style={{ marginBottom: 20 }}>
       <MasterSelect kind={kind} includeInactive placeholder={`全部${ownerLabel}`} style={{ width: 240 }}
         value={ownerId} onChange={id => { setOwner(id); setPage(1); }} />

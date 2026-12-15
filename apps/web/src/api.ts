@@ -104,14 +104,14 @@ async function parseResponse<T>(res: Response): Promise<T> {
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   return parseResponse<T>(await request(path, options));
 }
-export async function downloadStatement(path: string) {
+export async function downloadExcel(path: string, name: string) {
   const res = await request(path);
   if (!res.ok) return parseResponse<never>(res);
   if (!res.headers.get("content-type")?.includes("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
-    throw new Error("对账单下载失败，请稍后重试");
+    throw new Error(`${name}下载失败，请稍后重试`);
   const filename = res.headers.get("content-disposition")?.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
   const link = document.createElement("a");
-  link.download = filename ? decodeURIComponent(filename) : "客户对账单.xlsx";
+  link.download = filename ? decodeURIComponent(filename) : `${name}.xlsx`;
   link.href = URL.createObjectURL(await res.blob());
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(link.href), 30000);

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { DownloadOutlined } from "@ant-design/icons";
 import { Button, DatePicker, Form, Modal, Typography } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
-import { can, downloadStatement, query, useStore } from "./api";
+import { can, downloadExcel, query, useStore } from "./api";
 import { ErrorState, MasterSelect, useMutation, yearLimits } from "./common";
 
 type Fields = { customerId: string; dates: [Dayjs, Dayjs] };
@@ -15,8 +15,9 @@ export function CustomerStatementExport({ customerId }: { customerId?: string })
   const { busy, run, error, clearError } = useMutation("已生成客户对账单", false);
   if (!["finance:view", "finance:export", "warehouse:view", "warehouse:export", "tubes:view", "tubes:export", "price:view"].every(can))
     return null;
-  const submit = ({ customerId, dates }: Fields) => run(() => downloadStatement(
+  const submit = ({ customerId, dates }: Fields) => run(() => downloadExcel(
     "/finance/customer-statement?" + query({ customerId, start: dates[0].format("YYYY-MM-DD"), end: dates[1].format("YYYY-MM-DD") }),
+    "客户对账单",
   ), () => setOpen(false));
 
   return <>

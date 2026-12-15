@@ -47,12 +47,21 @@ import { customerStatement, statementInput } from "./customerStatement";
 import { DashboardService } from "./dashboard";
 import { attachmentInput, AttachmentsService } from "./attachments";
 import { dictionaryShipments } from "./dictionaryShipments";
+import { shipmentExport, shipmentExportInput, shipmentReportFields } from "./shipmentExport";
 import { lockDictionaryCodes, nextDictionaryCode } from "./dictionaryCodes";
 import { officeMovementInput, officeReturnsFilter, OfficeService } from "./office";
 const reasonInput = z
   .object({ reason: z.string().trim().min(2).max(300) })
   .strict();
 const dictionaryWriteInput = masterInput.partial({ code: true });
+
+function excelFile({ bytes, filename }: { bytes: Buffer; filename: string }) {
+  return new StreamableFile(bytes, {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    disposition: "attachment; filename*=UTF-8''" + encodeURIComponent(filename),
+  });
+}
+
 @Controller("api")
 export class PublicController {
   @Get("health") async health() {
@@ -298,12 +307,14 @@ export class DocumentsController {
     return this.service.rawReturnSources(filters.parse(query), req.user);
   }
   @Get("shipment-report") async shipmentReport(@Query() query: unknown, @Req() req: AuthRequest) {
-    const f = filters.safeExtend({
-      kind: z.enum(["logistics", "salesperson"]),
-      ownerId: uuid.optional(),
-    }).parse(query);
+    const f = filters.safeExtend(shipmentReportFields).parse(query);
     const { summaries, data } = await dictionaryShipments(f.kind, f.ownerId ? [f.ownerId] : undefined, req.user, f);
     return { data, total: summaries[0]?.count ?? 0, summary: summaries[0] };
+  }
+  @Get("shipment-report/export")
+  @Header("Cache-Control", "private, no-store")
+  async exportShipmentReport(@Query() query: unknown, @Req() req: AuthRequest) {
+    return excelFile(await shipmentExport(shipmentExportInput.parse(query), req.user));
   }
   @Get(":id/raw-return-lines") rawReturnLines(@Param("id") id: string, @Req() req: AuthRequest) {
     return this.service.rawReturnLines(uuid.parse(id), req.user);
@@ -437,11 +448,7 @@ export class FinanceController {
   @Get("customer-statement")
   @Header("Cache-Control", "private, no-store")
   async statement(@Query() q: unknown, @Req() req: AuthRequest) {
-    const { bytes, filename } = await customerStatement(statementInput.parse(q), req.user);
-    return new StreamableFile(bytes, {
-      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      disposition: "attachment; filename*=UTF-8''" + encodeURIComponent(filename),
-    });
+    return excelFile(await customerStatement(statementInput.parse(q), req.user));
   }
   @Get("shipments") shipments(@Query() q: unknown, @Req() req: AuthRequest) {
     return this.service.shipments(filters.parse(q), req.user);
