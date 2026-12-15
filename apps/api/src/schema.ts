@@ -157,12 +157,6 @@ export const documentInput = z
     "退货入库明细须按本次入库批次填写");
 export type DocumentInput = z.infer<typeof documentInput>;
 export type Line = z.infer<typeof lineInput>;
-export interface WorkshopCapacity {
-  workshop_id: string;
-  count: number;
-  quantity: string;
-  weight: string;
-}
 export interface Master {
   id: string;
   kind: z.infer<typeof masterKind>;

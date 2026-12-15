@@ -144,13 +144,6 @@ body {
   line-height: var(--ant-line-height);
   overflow-wrap: anywhere;
 }
-/* Keep the initial spacing inside the scrolling content so the sticky header meets the drawer title. */
-.ant-drawer .ant-drawer-body.dictionary-detail-body {
-  padding-block-start: 0;
-}
-.dictionary-detail-body > .ant-flex {
-  padding-block-start: var(--ant-padding-lg);
-}
 .ant-table-tbody > tr > .ant-table-cell {
   vertical-align: middle;
 }

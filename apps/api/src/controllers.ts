@@ -36,7 +36,6 @@ import {
   freightFields,
   masterInput,
   Master,
-  WorkshopCapacity,
   permissions,
   userInput,
   uuid,
@@ -94,14 +93,7 @@ export class AuthController {
 @UseGuards(AuthGuard)
 export class DictionaryController {
   @Get() async list(@Query() query: unknown, @Req() req: AuthRequest) {
-    const f = filters.safeExtend({
-      withShipments: z.literal("1").optional(),
-      withCapacity: z.literal("1").optional(),
-    }).parse(query);
-    if (f.withCapacity) {
-      permit(req.user, "dictionary:view");
-      permit(req.user, "warehouse:view");
-    }
+    const f = filters.safeExtend({ withShipments: z.literal("1").optional() }).parse(query);
     if (!req.user.permissions.some((p) => p.endsWith(":view")))
       permit(req.user, "dictionary:view");
     const v: unknown[] = [];
@@ -142,19 +134,6 @@ export class DictionaryController {
       v,
     );
     const result = { data: mask(data, req.user), total: Number(count?.total ?? 0) };
-    if (f.withCapacity && f.kind === "workshop" && data.length) {
-      const values: unknown[] = [data.map(m => m.id)];
-      const scope = scopeSql(req.user, "d", values);
-      const capacities = await rows<WorkshopCapacity>(
-        `SELECT d.workshop_id,count(DISTINCT d.id)::int count,
-          sum(m.quantity)::text quantity,sum(m.weight)::text weight
-         FROM documents d JOIN movements m ON m.document_id=d.id
-         WHERE d.kind='production' AND d.status='posted' AND d.workshop_id=ANY($1::uuid[]) ${scope}
-         GROUP BY d.workshop_id`, values,
-      );
-      const byId = new Map(capacities.map(capacity => [capacity.workshop_id, capacity]));
-      return { ...result, data: result.data.map(m => ({ ...m, capacity: byId.get(m.id) })) };
-    }
     if (!f.withShipments || (f.kind !== "logistics" && f.kind !== "salesperson") || !data.length) return result;
     permit(req.user, "dictionary:view");
     const { summaries } = await dictionaryShipments(f.kind, data.map(m => m.id), req.user);

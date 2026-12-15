@@ -2,9 +2,6 @@ import { ConfigurableTable } from "./ConfigurableTable";
 import { useState } from "react";
 import {
   Button,
-  DatePicker,
-  Drawer,
-  Flex,
   Form,
   Input,
   Modal,
@@ -12,22 +9,14 @@ import {
   Space,
   Switch,
   Tag,
-  Typography,
 } from "antd";
-import dayjs from "dayjs";
-import type { WorkshopCapacity } from "../../api/src/schema";
-import { can, Document, labels, Master, num, Page, query, send } from "./api";
-import { DocumentDetail, productionColumns } from "./Stock";
-import { PrecisionInputNumber } from "./PrecisionInputNumber";
+import { can, labels, Master, Page, query, send } from "./api";
 import {
   ErrorState,
-  MasterSelect,
   PageHeading,
   RefreshButton,
   useMutation,
   useResource,
-  businessToday,
-  yearLimits,
 } from "./common";
 
 const dictionaryFields = {
@@ -53,52 +42,15 @@ const dictionaryFields = {
   },
 } as const;
 
-type DictionaryRow = Master & { capacity?: WorkshopCapacity };
-
-function WorkshopDetails({ owner, onClose }: { owner: DictionaryRow; onClose: () => void }) {
-  const [page, setPage] = useState(1);
-  const [detail, setDetail] = useState<string>();
-  const result = useResource<Page<Document>>(
-    `/documents?${query({ kind: "production", status: "posted", workshopId: owner.id, page, pageSize: 15 })}`,
-  );
-  const columns = productionColumns(setDetail, () => null)
-    .filter(column => ["item", "spec", "batch", "quantity", "weight", "warehouse", "business_date", "actions"].includes(String(column.key)))
-    .map(column => column.key === "actions" ? { ...column, width: 86 } : column);
-  return <Drawer open size={1240} classNames={{ body: "dictionary-detail-body" }} title={`${owner.name} · 入库记录`} onClose={onClose}>
-    <Flex vertical gap="middle">
-      <ErrorState error={result.error} />
-      <Space wrap size="large">
-        <span>本年度生产入库 {result.data?.total ?? owner.capacity?.count ?? 0} 笔</span>
-        <span>入库件数 {num(owner.capacity?.quantity ?? 0)} 件</span>
-        <Typography.Text strong>实际产能 {num(owner.capacity?.weight ?? 0)} kg</Typography.Text>
-      </Space>
-      <ConfigurableTable<Document> listKey="dictionary:workshop:production" rowKey="id"
-        loading={result.loading} dataSource={result.data?.data} scroll={{ x: 1176 }} columns={columns}
-        pagination={{ current: page, pageSize: 15, total: result.data?.total, onChange: setPage, showSizeChanger: false }} />
-    </Flex>
-    {detail && <DocumentDetail id={detail} onClose={() => setDetail(undefined)} />}
-  </Drawer>;
-}
-
 export function Dictionary({ kind }: { kind: keyof typeof dictionaryFields }) {
   const { name: nameLabel, details } = dictionaryFields[kind];
   const createTitle = `新增${kind === "logistics" ? "物流公司" : labels[kind]}`;
-  const withCapacity = kind === "workshop" && can("warehouse:view") && can("dictionary:view");
-  const [owner, setOwner] = useState<DictionaryRow>();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<Master | null | undefined>();
   const [form] = Form.useForm<Master>();
-  const [planForm] = Form.useForm<{
-    businessDate: dayjs.Dayjs;
-    workshopId: string;
-    itemId: string;
-    weight: number;
-  }>();
-  const [plan, setPlan] = useState(false);
-  const result = useResource<Page<DictionaryRow>>(
-    `/dictionary?${query({ kind, page, pageSize: 15, q: search,
-      withCapacity: withCapacity ? 1 : undefined })}`,
+  const result = useResource<Page<Master>>(
+    `/dictionary?${query({ kind, page, pageSize: 15, q: search })}`,
   );
   const { busy, run } = useMutation();
   return (
@@ -109,16 +61,6 @@ export function Dictionary({ kind }: { kind: keyof typeof dictionaryFields }) {
         actions={
           <>
             <RefreshButton onClick={result.refresh} />
-            {kind === "workshop" && can("dictionary:edit") && (
-              <Button
-                onClick={() => {
-                  planForm.resetFields();
-                  setPlan(true);
-                }}
-              >
-                维护日计划
-              </Button>
-            )}
             {can("dictionary:create") && (
               <Button
                 type="primary"
@@ -144,8 +86,7 @@ export function Dictionary({ kind }: { kind: keyof typeof dictionaryFields }) {
         />
       </Space>
       <ErrorState error={result.error} />
-      <ConfigurableTable<DictionaryRow>
-        scroll={withCapacity ? { x: 850 } : undefined}
+      <ConfigurableTable<Master>
         listKey={`dictionary:${kind}`}
         rowKey="id"
         loading={result.loading}
@@ -163,12 +104,6 @@ export function Dictionary({ kind }: { kind: keyof typeof dictionaryFields }) {
             title,
             render: (_: unknown, record: Master) => record.data[key] || "—",
           })),
-          {
-            key: "capacity", title: "本年度产能", hidden: !withCapacity, width: 190,
-            render: (_, r) => <Button type="link" size="small" onClick={() => setOwner(r)}>
-              {num(r.capacity?.weight ?? 0)} kg · 查看
-            </Button>,
-          },
           {
             key: "active",
             title: "状态",
@@ -215,7 +150,6 @@ export function Dictionary({ kind }: { kind: keyof typeof dictionaryFields }) {
           },
         ]}
       />
-      {owner && withCapacity && <WorkshopDetails owner={owner} onClose={() => setOwner(undefined)} />}
       <Modal
         open={editing !== undefined}
         title={editing ? `编辑${labels[kind]}` : createTitle}
@@ -257,55 +191,6 @@ export function Dictionary({ kind }: { kind: keyof typeof dictionaryFields }) {
           </Form.Item>
           <Form.Item name="active" label="启用" valuePropName="checked">
             <Switch />
-          </Form.Item>
-        </Form>
-      </Modal>
-      <Modal
-        open={plan}
-        title="车间每日生产计划"
-        onCancel={() => setPlan(false)}
-        confirmLoading={busy}
-        onOk={() =>
-          run(
-            async () => {
-              const p = await planForm.validateFields();
-              await send("/dictionary/plans", {
-                ...p,
-                businessDate: p.businessDate.format("YYYY-MM-DD"),
-              });
-            },
-            () => setPlan(false),
-          )
-        }
-      >
-        <Form
-          form={planForm}
-          layout="vertical"
-          initialValues={{ businessDate: businessToday() }}
-        >
-          <Form.Item
-            name="businessDate"
-            label="计划日期"
-            rules={[{ required: true }]}
-          >
-            <DatePicker {...yearLimits()} placeholder="请选择计划日期" />
-          </Form.Item>
-          <Form.Item
-            name="workshopId"
-            label="车间"
-            rules={[{ required: true }]}
-          >
-            <MasterSelect kind="workshop" />
-          </Form.Item>
-          <Form.Item name="itemId" label="货品" rules={[{ required: true }]}>
-            <MasterSelect kind="product" />
-          </Form.Item>
-          <Form.Item
-            name="weight"
-            label="计划净重 kg"
-            rules={[{ required: true }]}
-          >
-            <PrecisionInputNumber min={0.001} precision={3} placeholder="请输入计划净重" />
           </Form.Item>
         </Form>
       </Modal>

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState } from "react";
-import { Card, Flex, Progress, Spin, Table, Tooltip, Typography } from "antd";
+import type { Dayjs } from "dayjs";
+import { Button, Card, DatePicker, Flex, Form, Modal, Progress, Spin, Table, Tooltip, Typography } from "antd";
 import {
   AccountBookOutlined,
   ShopOutlined,
@@ -8,8 +9,9 @@ import {
   InfoCircleOutlined,
 } from "@ant-design/icons";
 import { ConfigurableTable } from "./ConfigurableTable";
-import { DateFilter, ErrorState, MasterSelect, RefreshButton, useResource } from "./common";
-import { can, labels, num, query, useStore, yuan } from "./api";
+import { PrecisionInputNumber } from "./PrecisionInputNumber";
+import { businessToday, DateFilter, ErrorState, MasterSelect, RefreshButton, useMutation, useResource, yearLimits } from "./common";
+import { can, labels, num, query, send, useStore, yuan } from "./api";
 
 const DashboardCharts = lazy(() =>
   import("./DashboardCharts").then((module) => ({
@@ -154,6 +156,35 @@ function StockTable({ raw, balance, onView }: { raw: boolean; balance?: Balance;
       />
     </Card>
   );
+}
+
+function WorkshopPlan({ workshopId, onSaved }: { workshopId?: string; onSaved: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [form] = Form.useForm<{ businessDate: Dayjs; workshopId: string; itemId: string; weight: number }>();
+  const { busy, run } = useMutation();
+  return <>
+    <Button type="link" size="small" onClick={() => setOpen(true)}>维护日计划</Button>
+    <Modal open={open} title="车间每日生产计划" destroyOnHidden onCancel={() => setOpen(false)}
+      confirmLoading={busy} onOk={() => run(async () => {
+        const plan = await form.validateFields();
+        await send("/dictionary/plans", { ...plan, businessDate: plan.businessDate.format("YYYY-MM-DD") });
+      }, () => { setOpen(false); onSaved(); })}>
+      <Form form={form} layout="vertical" clearOnDestroy initialValues={{ businessDate: businessToday(), workshopId }}>
+        <Form.Item name="businessDate" label="计划日期" rules={[{ required: true }]}>
+          <DatePicker {...yearLimits()} placeholder="请选择计划日期" />
+        </Form.Item>
+        <Form.Item name="workshopId" label="车间" rules={[{ required: true }]}>
+          <MasterSelect kind="workshop" />
+        </Form.Item>
+        <Form.Item name="itemId" label="货品" rules={[{ required: true }]}>
+          <MasterSelect kind="product" />
+        </Form.Item>
+        <Form.Item name="weight" label="计划净重 kg" rules={[{ required: true }]}>
+          <PrecisionInputNumber min={0.001} precision={3} placeholder="请输入计划净重" />
+        </Form.Item>
+      </Form>
+    </Modal>
+  </>;
 }
 
 export function Dashboard() {
@@ -344,6 +375,7 @@ export function Dashboard() {
                       <Tooltip title={data.planNote}>
                         <InfoCircleOutlined />
                       </Tooltip>
+                      {can("dictionary:edit") && <WorkshopPlan workshopId={workshopId} onSaved={refresh} />}
                     </>
                   }
                 >

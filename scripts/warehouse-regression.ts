@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { parse } from "dotenv";
 import { Pool } from "pg";
 import { Workbook } from "exceljs-community";
-import type { Document, DocumentInput, Lot, Master, ProductBatch, ProductMovementRecord, TubeShipmentDetail, WorkshopCapacity } from "../apps/api/src/schema";
+import type { Document, DocumentInput, Lot, Master, ProductBatch, ProductMovementRecord, TubeShipmentDetail } from "../apps/api/src/schema";
 
 const env = parse(readFileSync(".env.test"));
 assert.equal(env.COMPOSE_PROJECT_NAME, "hairi_erp_test");
@@ -300,28 +300,11 @@ async function main() {
   assert.equal((await pool.query("SELECT count(*)::int n FROM lots WHERE id=$1", [unconsumedLot.id])).rows[0].n, 1);
   pass("入库删除反向清零且保留原单、lot、流水和审计");
 
-  const capacityPath = `/dictionary?kind=workshop&withCapacity=1&q=${workshop.name}`;
-  const workshops = await req<{ data: { id: string; capacity: WorkshopCapacity }[] }>(capacityPath);
-  const capacity = workshops.data.find(row => row.id === workshop.id)!.capacity;
-  const production = await req<{ data: Document[]; total: number }>(
-    `/documents?kind=production&status=posted&workshopId=${workshop.id}&pageSize=500`,
-  );
-  assert.equal(capacity.count, production.total);
-  assert.ok(production.data.some(d => d.id === inbound.id));
-  assert.ok(!production.data.some(d => d.id === unconsumed.id));
-  for (const field of ["quantity", "weight"] as const) {
-    const lines = production.data.flatMap(d => d.payload.lines);
-    assert.equal(Math.round(Number(capacity[field]) * 1000),
-      lines.reduce((sum, line) => sum + Math.round(Number(line[field]) * 1000), 0));
-  }
-  pass("车间实际产能与有效生产入库记录一致，按更正后数量和净重汇总并排除撤销单");
-
   const password = `Wh-${randomUUID()}!`;
   const role = await req<{ id: string }>("/system/roles", { name: `${stamp}-weak`, permissions: ["warehouse:view", "warehouse:edit"] });
   const weak = await req<{ id: string }>("/system/users", { username: `wh_${stamp.slice(3)}_weak`, name: "仓储弱权限", password, roleIds: [role.id], customerIds: null, warehouseIds: null, workshopIds: null });
   assert.ok(weak.id);
   const weakToken = (await req<{ token: string }>("/auth/login", { username: `wh_${stamp.slice(3)}_weak`, password })).token;
-  await req(capacityPath, undefined, "GET", 403, weakToken);
   await req("/documents/warehouse/save", make(), "POST", 403, weakToken);
   await req(`/documents/${financeSale.id}/warehouse/delete`, { expectedRevision: financeSale.payload.warehouseRevision, reason: "拒绝弱权限" }, "POST", 403, weakToken);
   await req(`/documents/${financeSale.id}/warehouse/ship`, { logisticsId: logistics.id, waybill: "不应核验", expectedRevision: financeSale.payload.warehouseRevision }, "POST", 403, weakToken);
