@@ -3,6 +3,8 @@ import { useState } from "react";
 import {
   Button,
   DatePicker,
+  Drawer,
+  Flex,
   Form,
   Input,
   Modal,
@@ -10,9 +12,11 @@ import {
   Space,
   Switch,
   Tag,
+  Typography,
 } from "antd";
 import dayjs from "dayjs";
-import { can, labels, Master, Page, query, send } from "./api";
+import type { DictionaryShipment, ShipmentSummary } from "../../api/src/dictionaryShipments";
+import { can, freightLabel, labels, Master, num, Page, query, send, yuan } from "./api";
 import { PrecisionInputNumber } from "./PrecisionInputNumber";
 import {
   ErrorState,
@@ -48,9 +52,51 @@ const dictionaryFields = {
   },
 } as const;
 
+type DictionaryRow = Master & { shipments?: ShipmentSummary };
+
+function ShipmentDetails({ owner, logistics, onClose }: { owner: Master; logistics: boolean; onClose: () => void }) {
+  const [page, setPage] = useState(1);
+  const priced = can("price:view");
+  const result = useResource<Page<DictionaryShipment> & { summary?: ShipmentSummary }>(
+    `/dictionary/${owner.id}/shipments?${query({ kind: owner.kind, page, pageSize: 15 })}`,
+  );
+  const summary = result.data?.summary;
+  return <Drawer open size={1050} title={`${owner.name} · ${logistics ? "物流明细" : "销售明细"}`} onClose={onClose}>
+    <Flex vertical gap="middle">
+      <ErrorState error={result.error} />
+      {summary && <Space wrap size="large">
+        <span>本年度出库 {summary.count} 笔</span>
+        {priced && logistics && <>
+          <span>现结 {yuan(summary.prepaid ?? 0)}</span>
+          <span>到付 {yuan(summary.collect ?? 0)}</span>
+          {!!summary.missing && <Typography.Text type="secondary">{summary.missing} 笔未登记运费</Typography.Text>}
+        </>}
+        {priced && <Typography.Text strong>{logistics ? "物流费用合计" : "销售净额合计"} {summary.amount == null ? "未登记" : yuan(summary.amount)}</Typography.Text>}
+      </Space>}
+      <ConfigurableTable<DictionaryShipment> listKey={`dictionary:${owner.kind}:shipments`} rowKey="id"
+        loading={result.loading} dataSource={result.data?.data} scroll={{ x: 900 }}
+        pagination={{ current: page, pageSize: 15, total: result.data?.total, onChange: setPage, showSizeChanger: false }}
+        columns={[
+          { key: "customer", title: "采购客户", dataIndex: "customer", width: 135 },
+          { key: "items", title: "发货货品 / 批次", dataIndex: "items" },
+          { key: "weight", title: "净重 kg", dataIndex: "weight", align: "right", width: 105, render: num },
+          { key: "waybill", title: "运单 / 车牌", hidden: !logistics, width: 160,
+            render: (_, r) => [r.waybill, r.vehicle].filter(Boolean).join(" / ") || "—" },
+          { key: "freightMethod", title: "运输方式", hidden: !logistics, width: 100, dataIndex: "freightMethod", render: freightLabel },
+          { key: "returned", title: "退货冲减", hidden: logistics || !priced, width: 120, align: "right", dataIndex: "returned", render: yuan },
+          { key: "amount", title: logistics ? "物流费用" : "销售净额", hidden: !priced, width: 135, align: "right",
+            render: (_, r) => r.amount == null ? "未登记" : yuan(r.amount) },
+          { key: "business_date", title: "出库日期", dataIndex: "business_date", width: 125 },
+        ]} />
+    </Flex>
+  </Drawer>;
+}
+
 export function Dictionary({ kind }: { kind: keyof typeof dictionaryFields }) {
   const { name: nameLabel, details } = dictionaryFields[kind];
   const createTitle = `新增${kind === "logistics" ? "物流公司" : labels[kind]}`;
+  const withShipments = (kind === "logistics" || kind === "salesperson") && can("warehouse:view") && can("dictionary:view");
+  const [owner, setOwner] = useState<Master>();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<Master | null | undefined>();
@@ -62,8 +108,8 @@ export function Dictionary({ kind }: { kind: keyof typeof dictionaryFields }) {
     weight: number;
   }>();
   const [plan, setPlan] = useState(false);
-  const result = useResource<Page<Master>>(
-    `/dictionary?${query({ kind, page, pageSize: 15, q: search })}`,
+  const result = useResource<Page<DictionaryRow>>(
+    `/dictionary?${query({ kind, page, pageSize: 15, q: search, withShipments: withShipments ? 1 : undefined })}`,
   );
   const { busy, run } = useMutation();
   return (
@@ -109,7 +155,8 @@ export function Dictionary({ kind }: { kind: keyof typeof dictionaryFields }) {
         />
       </Space>
       <ErrorState error={result.error} />
-      <ConfigurableTable<Master>
+      <ConfigurableTable<DictionaryRow>
+        scroll={withShipments ? { x: kind === "logistics" ? 1100 : 850 } : undefined}
         listKey={`dictionary:${kind}`}
         rowKey="id"
         loading={result.loading}
@@ -127,6 +174,17 @@ export function Dictionary({ kind }: { kind: keyof typeof dictionaryFields }) {
             title,
             render: (_: unknown, record: Master) => record.data[key] || "—",
           })),
+          {
+            key: "shipments", title: kind === "logistics" ? "物流明细" : "销售明细", hidden: !withShipments, width: 120,
+            render: (_, r) => r.shipments
+              ? <Button type="link" size="small" onClick={() => setOwner(r)}>{r.shipments.count} 笔 · 查看</Button>
+              : "0 笔",
+          },
+          {
+            key: "shipmentAmount", title: kind === "logistics" ? "物流费用合计" : "销售净额合计",
+            hidden: !withShipments || !can("price:view"), width: 165, align: "right",
+            render: (_, r) => r.shipments?.amount === null ? "未登记" : yuan(r.shipments?.amount ?? 0),
+          },
           {
             key: "active",
             title: "状态",
@@ -173,6 +231,7 @@ export function Dictionary({ kind }: { kind: keyof typeof dictionaryFields }) {
           },
         ]}
       />
+      {owner && withShipments && <ShipmentDetails owner={owner} logistics={kind === "logistics"} onClose={() => setOwner(undefined)} />}
       <Modal
         open={editing !== undefined}
         title={editing ? `编辑${labels[kind]}` : createTitle}

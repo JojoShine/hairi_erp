@@ -30,6 +30,7 @@ import {
   useStore,
   yuan,
   yuanForQuantity,
+  freightLabel,
   api,
 } from "./api";
 import {
@@ -1002,8 +1003,8 @@ interface Attachment {
   size: number;
 }
 function shipmentLineSubtotal(line: Document["payload"]["lines"][number], negative: boolean) {
-  if (line.unitPrice == null || line.priceUnit !== "piece") return "—";
-  return yuanForQuantity(line.quantity ?? "0", line.unitPrice, negative);
+  if (line.unitPrice == null || line.priceUnit === "ton") return "—";
+  return yuanForQuantity(line.priceUnit === "kg" ? line.weight : line.quantity, line.unitPrice, negative);
 }
 export function DocumentFields({
   document: d,
@@ -1094,6 +1095,10 @@ export function DocumentFields({
             label: "车牌 / 卸货人",
             children: `${p.vehicle ?? "—"} / ${p.unloader ?? "—"}`,
           },
+          ...(kind === "shipment" ? [
+            { key: "freightMethod", label: "运输方式", children: freightLabel(p.freightMethod) },
+            ...(can("price:view") ? [{ key: "freightAmount", label: "物流费用", children: p.freightAmount == null ? "未登记" : yuan(p.freightAmount) }] : []),
+          ] : []),
           ...(!shipment ? [{
             key: "total",
             label: "货款 / 采购参考金额",

@@ -3,7 +3,7 @@ import { Workbook, type CellFormulaValue } from "exceljs-community";
 import { z } from "zod";
 import { inScope, permit } from "./auth";
 import { readSnapshot, rows } from "./db";
-import { D, money } from "./documents";
+import { D, shipmentAmount } from "./documents";
 import { shipmentReceivables } from "./finance";
 import { requireYear } from "./lunarYear";
 import { date, uuid, type Document, type User } from "./schema";
@@ -52,7 +52,7 @@ export async function customerStatement(f: z.infer<typeof statementInput>, user:
   const amountLabel = records.every(r => r.doc.payload.priceFlag === "tax_exclusive") ? "金额（不含税）" : "货款金额";
   const headers = ["日期", "品名及规格", "件数", "净重 kg", "单价", amountLabel, "筒管规格", "押金单价", "筒管数", "筒管押金",
     "已还筒管", "已还筒管押金", "已付款", "其中已付押金", "物流", "欠管", "货款欠款", "筒管欠款", "欠款合计"];
-  sheet.columns = [14, 30, 8, 12, 10, 15, 21, 11, 9, 13, 11, 15, 14, 15, 19, 8, 14, 13, 15].map(width => ({ width }));
+  sheet.columns = [14, 30, 8, 12, 16, 15, 21, 11, 9, 13, 11, 15, 14, 15, 19, 8, 14, 13, 15].map(width => ({ width }));
   const heading = (value: string, size: number) => {
     const row = sheet.addRow([value]);
     sheet.mergeCells(row.number, 1, row.number, headers.length);
@@ -78,9 +78,10 @@ export async function customerStatement(f: z.infer<typeof statementInput>, user:
       const spec = line.spec || item?.data.spec;
       const label = description(name, spec);
       const n = sheet.rowCount + 1;
-      const subtotal = Number(money(D(line.quantity).mul(line.unitPrice!)));
+      const subtotal = Number(shipmentAmount(line));
       sheet.addRow([null, [label, line.batch].filter(Boolean).join("\n"), Number(line.quantity), Number(line.weight),
-        Number(line.unitPrice), formula(`ROUND(C${n}*E${n},2)`, subtotal)]);
+        Number(line.unitPrice), formula(`ROUND(${line.priceUnit === "kg" ? "D" : "C"}${n}*E${n},2)`, subtotal)]);
+      sheet.getRow(n).getCell("E").numFmt = `#,##0.00##" 元/${line.priceUnit === "kg" ? "kg" : "件"}"`;
     }
     if (!D(sale.returned).isZero())
       sheet.addRow([null, "客户退货冲减", null, null, null, Number(sale.returned)]);
@@ -153,7 +154,7 @@ export async function customerStatement(f: z.infer<typeof statementInput>, user:
       if (bold || col === 12) cell.fill = { type: "pattern", pattern: "solid",
         fgColor: { argb: n === footer.number ? "FFE0F1EB" : col === 12 ? "FFFFF3FA" : "FFF1F5F4" } };
       if (col === 1) cell.numFmt = "yyyy-mm-dd";
-      if ([5, 6, 8, 10, 12, 13, 14, 17, 18, 19].includes(col)) cell.numFmt = "#,##0.00";
+      if ([6, 8, 10, 12, 13, 14, 17, 18, 19].includes(col)) cell.numFmt = "#,##0.00";
     }
   }
   heading("同一出库单的货品和筒管分别列示。已付款含货款和实收押金，按整单统计。还管仅抵扣未结清的押金。", 10);

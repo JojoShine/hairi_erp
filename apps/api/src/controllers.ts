@@ -33,6 +33,7 @@ import {
   date,
   documentInput,
   filters,
+  freightFields,
   masterInput,
   Master,
   permissions,
@@ -45,6 +46,7 @@ import { tubeReturnInput, tubeShipmentEditInput, tubeDepositReceiptInput, tubeDe
 import { customerStatement, statementInput } from "./customerStatement";
 import { DashboardService } from "./dashboard";
 import { attachmentInput, AttachmentsService } from "./attachments";
+import { dictionaryShipments } from "./dictionaryShipments";
 import { lockDictionaryCodes, nextDictionaryCode } from "./dictionaryCodes";
 import { officeMovementInput, officeReturnsFilter, OfficeService } from "./office";
 const reasonInput = z
@@ -91,7 +93,7 @@ export class AuthController {
 @UseGuards(AuthGuard)
 export class DictionaryController {
   @Get() async list(@Query() query: unknown, @Req() req: AuthRequest) {
-    const f = filters.parse(query);
+    const f = filters.safeExtend({ withShipments: z.literal("1").optional() }).parse(query);
     if (!req.user.permissions.some((p) => p.endsWith(":view")))
       permit(req.user, "dictionary:view");
     const v: unknown[] = [];
@@ -127,16 +129,20 @@ export class DictionaryController {
       v,
     );
     v.push(f.pageSize, (f.page - 1) * f.pageSize);
-    return mask(
-      {
-        data: await rows<Master>(
-          `SELECT * FROM masters m ${w} ORDER BY code LIMIT $${v.length - 1} OFFSET $${v.length}`,
-          v,
-        ),
-        total: Number(count?.total ?? 0),
-      },
-      req.user,
+    const data = await rows<Master>(
+      `SELECT * FROM masters m ${w} ORDER BY code LIMIT $${v.length - 1} OFFSET $${v.length}`,
+      v,
     );
+    const result = { data: mask(data, req.user), total: Number(count?.total ?? 0) };
+    if (!f.withShipments || (f.kind !== "logistics" && f.kind !== "salesperson") || !data.length) return result;
+    const { summaries } = await dictionaryShipments(f.kind, data.map(m => m.id), req.user);
+    const byId = new Map(summaries.map(summary => [summary.owner, summary]));
+    return { ...result, data: result.data.map(m => ({ ...m, shipments: byId.get(m.id) })) };
+  }
+  @Get(":id/shipments") async shipments(@Param("id") id: string, @Query() query: unknown, @Req() req: AuthRequest) {
+    const f = filters.safeExtend({ kind: z.enum(["logistics", "salesperson"]) }).parse(query);
+    const { summaries, data } = await dictionaryShipments(f.kind, [uuid.parse(id)], req.user, f);
+    return { data, total: summaries[0]?.count ?? 0, summary: summaries[0] };
   }
   @Post() save(@Body() body: unknown, @Req() req: AuthRequest) {
     return this.write(body, req);
@@ -310,7 +316,7 @@ export class DocumentsController {
     return this.service.saveWarehouse(documentInput.parse(body), req.user, uuid.parse(id));
   }
   @Post(":id/warehouse/ship") shipWarehouse(@Param("id") id: string, @Body() body: unknown, @Req() req: AuthRequest) {
-    const input = z.object({ logisticsId: uuid, waybill: z.string().trim().max(300).optional(),
+    const input = z.object({ logisticsId: uuid, ...freightFields, waybill: z.string().trim().max(300).optional(),
       vehicle: z.string().trim().max(300).optional(), expectedRevision: z.number().int().nonnegative() }).strict().parse(body);
     return this.service.verifyShipment(uuid.parse(id), input, req.user);
   }

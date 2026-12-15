@@ -67,6 +67,10 @@ export const masterInput = z
       .default({}),
   })
   .strict();
+export const freightFields = {
+  freightAmount: decimal.refine(v => /^\d+(\.\d{1,2})?$/.test(v), "物流费用最多两位小数").optional(),
+  freightMethod: z.enum(["prepaid", "collect"]).optional(),
+};
 export const lineInput = z
   .object({
     lotId: uuid.optional(),
@@ -104,6 +108,7 @@ export const documentInput = z
     department: text.optional(),
     salespersonId: uuid.optional(),
     logisticsId: uuid.optional(),
+    ...freightFields,
     receiverId: uuid.optional(),
     vehicle: text.optional(),
     waybill: text.optional(),
@@ -112,7 +117,7 @@ export const documentInput = z
       .default("unconfirmed"),
     sourceId: uuid.optional(),
     returnShipmentId: uuid.optional(),
-    lines: z.array(lineInput).min(1).max(100),
+    lines: z.array(lineInput.extend({ priceUnit: lineInput.shape.priceUnit.removeDefault().optional() })).min(1).max(100),
     tubes: z
       .array(
         z.object({
@@ -139,6 +144,14 @@ export const documentInput = z
     expectedRevision: z.number().int().nonnegative().optional(),
   })
   .strict()
+  .transform(p => ({
+    ...p,
+    lines: p.lines.map((line): Line => ({ ...line, priceUnit: line.priceUnit ?? (p.kind === "shipment" ? "kg" : "piece") })),
+  }))
+  .refine(p => p.kind !== "shipment" || p.lines.every(line => line.priceUnit === p.lines[0]?.priceUnit),
+    "同一笔出库请使用相同的计价单位")
+  .refine(p => (p.freightAmount === undefined && !p.freightMethod) || (p.kind === "shipment" && p.logisticsId),
+    "请在销售出库中选择承运商后登记运费")
   .refine((p) => !p.returnShipmentId || p.kind === "return_in", "仅退货入库可登记关联发货单")
   .refine((p) => p.kind !== "return_in" || (!p.sourceId && p.lines.every((line) => !line.lotId && line.sourceLine === undefined)),
     "退货入库明细须按本次入库批次填写");

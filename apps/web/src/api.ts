@@ -168,14 +168,23 @@ export const yuan = (value: string | number | undefined) =>
   value === undefined
     ? "无价格权限"
     : `¥ ${Number(value).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-export function yuanForQuantity(quantity: string | number, unitPrice: string, negative = false) {
+export const freightMethods = { prepaid: "现结", collect: "到付" };
+export function freightLabel(method: DocumentInput["freightMethod"]) {
+  return method ? freightMethods[method] : "未登记";
+}
+export function lineCents(quantity: string | number, unitPrice: string | number) {
   const toTenThousandths = (value: string | number) => {
     const [whole = "0", fraction = ""] = String(value).split(".");
     return BigInt(whole + fraction.padEnd(4, "0"));
   };
   // Round to cents after multiplication, without binary floating-point rounding errors.
   const product = toTenThousandths(quantity) * toTenThousandths(unitPrice);
-  const cents = (product + 500_000n) / 1_000_000n;
+  return (product + 500_000n) / 1_000_000n;
+}
+export function yuanForQuantity(quantity: string | number, unitPrice: string, negative = false) {
+  return yuanFromCents(lineCents(quantity, unitPrice), negative);
+}
+export function yuanFromCents(cents: bigint, negative = false) {
   const sign = negative && cents > 0n ? "-" : "";
   return `¥ ${sign}${(cents / 100n).toLocaleString("zh-CN")}.${(cents % 100n).toString().padStart(2, "0")}`;
 }

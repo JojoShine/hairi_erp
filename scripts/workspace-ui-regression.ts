@@ -301,6 +301,11 @@ async function checkStoreAndRendering() {
       [name, ...fields, "备注"]);
     assert.doesNotMatch(form, /编码/);
   }
+  useStore.setState({ user: { ...user, permissions: ["dictionary:view", "warehouse:view", "price:view"] } });
+  const carriers = renderToStaticMarkup(React.createElement(Dictionary, { kind: "logistics" }));
+  assert.match(carriers, /物流明细[\s\S]*物流费用合计/);
+  const agents = renderToStaticMarkup(React.createElement(Dictionary, { kind: "salesperson" }));
+  assert.match(agents, /销售明细[\s\S]*销售净额合计/);
   useStore.setState({ user: beforeDictionaryUser });
   const { ConfigurableTable } =
     await import("../apps/web/src/ConfigurableTable");
@@ -1265,6 +1270,11 @@ async function checkStoreAndRendering() {
   assert.match(combinedDetail, /单价[\s\S]*货款小计/);
   assert.match(combinedDetail, /80 元\/件[\s\S]*货款小计[\s\S]*¥ 960\.00/);
   assert.match(combinedDetail, /95 元\/件[\s\S]*货款小计[\s\S]*¥ 760\.00/);
+  const weightedDetail = renderToStaticMarkup(React.createElement(DocumentFields, {
+    document: { ...shipmentRecord, payload: { ...shipmentRecord.payload, freightMethod: "collect", freightAmount: "23.45",
+      lines: [{ ...shipmentRecord.payload.lines[0]!, weight: "2.01", unitPrice: "1.50", priceUnit: "kg" }] } },
+  }));
+  assert.match(weightedDetail, /到付[\s\S]*23\.45[\s\S]*1\.50 元\/kg[\s\S]*货款小计[\s\S]*3\.02/);
   const shipmentDetailGroups = detailGroups(DocumentFields({ document: combinedShipment }).props.children);
   const summaryItems = detailItems(shipmentDetailGroups.at(-1));
   assert.deepEqual(summaryItems.map((item) => [item.label, item.children]), [["数量", "20"], ["净重 kg", "200.125"], ["货款合计", "¥ 1,720.00"]]);
@@ -1777,7 +1787,7 @@ async function checkStoreAndRendering() {
     return ShipmentVerification({ record: pendingShipment, onClose: () => {}, onSaved: () => {} }).props.children;
   }
   const verificationHtml = renderToStaticMarkup(React.createElement(App, null, React.createElement(VerificationBody)));
-  for (const text of ["真实销售客户", "真实销售员", "业务批次-789", "承运商", "运单号", "运输车牌"])
+  for (const text of ["真实销售客户", "真实销售员", "业务批次-789", "承运商", "运单号", "运输车牌", "物流费用", "运输方式"])
     assert.ok(verificationHtml.includes(text), `verification missing ${text}`);
   assert.doesNotMatch(verificationHtml, /HR-|SYS-SHIPMENT|salesperson-id|22222222-2222/);
   const standardFields = DetailFields({ title: "统一查看布局", items: [{ key: "zero", label: "数量", children: "0" }] });
@@ -1841,7 +1851,7 @@ async function checkStoreAndRendering() {
 
 // Inventory of every actual table: shared lists must have explicit stable column keys.
 const expected: Record<string, number[]> = {
-  Dictionary: [1, 0],
+  Dictionary: [2, 0],
   System: [3, 0],
   Finance: [3, 0],
   Tubes: [2, 0],

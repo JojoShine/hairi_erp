@@ -25,6 +25,9 @@ import {
   Document,
   DocumentInput,
   labels,
+  freightMethods,
+  lineCents,
+  yuanFromCents,
   Lot,
   Master,
   num,
@@ -38,6 +41,25 @@ import { rawIssueDescription } from "./RawMaterialDetail";
 import { ProductionMaterials, ProductionMaterialSelect, productionItemName, ProductionNameField } from "./ProductionFields";
 import { RawReturnLineTable, RawReturnSource } from "./RawReturnLines";
 import { PrecisionInputNumber } from "./PrecisionInputNumber";
+export function FreightFields({ required = false }: { required?: boolean }) {
+  return <Row gutter={20}>
+    <Col xs={24} sm={12}>
+      <Form.Item name="freightMethod" label="运输方式（运费结算）" dependencies={["freightAmount"]}
+        rules={[({ getFieldValue }) => ({ required: required || getFieldValue("freightAmount") != null, message: "请选择现结或到付" })]}>
+        <Select placeholder="请选择运输方式" allowClear={!required}
+          options={Object.entries(freightMethods).map(([value, label]) => ({ value, label }))} />
+      </Form.Item>
+    </Col>
+    {can("price:view") && <Col xs={24} sm={12}>
+      <Form.Item name="freightAmount" label="物流费用（元）"
+        rules={[{ required: required && can("price:edit"), message: "请输入物流费用，无费用请填 0" }]}>
+        <PrecisionInputNumber stringMode min="0" precision={2} disabled={!can("price:edit")}
+          placeholder="请输入物流费用，最多两位小数" style={{ width: "100%" }} />
+      </Form.Item>
+    </Col>}
+  </Row>;
+}
+
 interface EditorLine {
   lotId?: string;
   itemId?: string;
@@ -70,6 +92,8 @@ interface Values {
   department?: string;
   salespersonId?: string;
   logisticsId?: string;
+  freightAmount?: string | null;
+  freightMethod?: DocumentInput["freightMethod"];
   receiverId?: string;
   vehicle?: string;
   waybill?: string;
@@ -283,7 +307,7 @@ export function DocumentEditor({
     );
     if (!p && initialLot) form.setFieldsValue({ warehouseId: initialLot.warehouse_id,
       lines: [{ lotId: initialLot.id, itemId: initialLot.item_id, batch: initialLot.batch,
-        spec: initialLot.snapshot.spec, weight: undefined, quantity: undefined, priceUnit: "piece" }],
+        spec: initialLot.snapshot.spec, weight: undefined, quantity: undefined, priceUnit: "kg" }],
     });
   }, [existing, form, incoming, category, kind, initialLot, namedProductInbound]);
   const submit = (post: boolean) =>
@@ -294,6 +318,7 @@ export function DocumentEditor({
       if (!v.lines?.length) throw new Error(rawReturn ? "请至少选择一条原领料明细并填写实退净重" : "请至少选择一条库存或填写一行入库");
       const body = {
         ...v,
+        freightAmount: v.freightAmount ?? undefined,
         ...(rawReturn && sourceDoc ? {
           warehouseId: sourceDoc.warehouse_id,
           workshopId: sourceDoc.workshop_id ?? undefined,
@@ -313,7 +338,6 @@ export function DocumentEditor({
           ...(!incoming && !rawReturn
             ? {
                 lotId: selected[i],
-                priceUnit: "piece",
                 sourceLine: returning
                   ? l.sourceLine ?? sourceDoc?.payload.lines.findIndex(
                       (line) => line.lotId === selected[i],
@@ -324,6 +348,7 @@ export function DocumentEditor({
           quantity: String(l.quantity ?? 0),
           weight: String(l.weight ?? 0),
           priceUnit:
+            kind === "shipment" ? existing?.payload.lines[i]?.priceUnit ?? "kg" :
             kind === "raw_in" && !can("price:edit")
               ? (existing?.payload.lines[i]?.priceUnit ?? l.priceUnit ?? "kg")
               : l.priceUnit,
@@ -383,7 +408,8 @@ export function DocumentEditor({
           lotId: id,
           quantity: category === "raw" ? 0 : undefined,
           weight: category === "office" ? 0 : undefined,
-          priceUnit: "piece",
+          priceUnit: kind === "shipment" ? "kg" : sourceLine !== undefined
+            ? source?.payload.lines[sourceLine]?.priceUnit ?? "piece" : "piece",
           sourceLine:
             sourceLine === undefined || sourceLine < 0 ? undefined : sourceLine,
           unitPrice:
@@ -425,10 +451,12 @@ export function DocumentEditor({
           quantity: "0", weight: "0", origin_id: "" } satisfies Lot;
       })() : undefined))
     .filter((l): l is Lot => !!l);
-  const total = watchedLines.reduce(
-    (sum, l) => sum + Number(l.quantity ?? 0) * Number(l.unitPrice ?? 0),
-    0,
-  );
+  const perPiece = existing?.payload.lines[0]?.priceUnit === "piece" ||
+    (kind === "shipment_return" && sourceDoc?.payload.lines[0]?.priceUnit === "piece");
+  const subtotals = kind === "shipment" || kind === "shipment_return"
+    ? watchedLines.map(line => lineCents((perPiece ? line.quantity : line.weight) ?? 0, line.unitPrice ?? 0))
+    : [];
+  const total = subtotals.reduce((sum, value) => sum + value, 0n);
   const itemForm = (
     field: number,
     name: keyof EditorLine,
@@ -1043,7 +1071,7 @@ export function DocumentEditor({
                     ...(kind === "shipment" || kind === "shipment_return"
                       ? [
                           {
-                            title: "单价 元/件",
+                            title: perPiece ? "单价 元/件（历史）" : "单价 元/kg",
                             render: (_: unknown, __: Lot, i: number) => (
                               <Form.Item
                                 name={[i, "unitPrice"]}
@@ -1052,8 +1080,8 @@ export function DocumentEditor({
                               >
                                 <PrecisionInputNumber
                                   min={0}
-                                  precision={4}
-                                  placeholder="请输入元/件单价"
+                                  precision={perPiece ? 4 : 2}
+                                  placeholder={perPiece ? "请输入元/件单价" : "请输入元/kg 单价，最多两位小数"}
                                   disabled={returning || !can("price:edit")}
                                 />
                               </Form.Item>
@@ -1062,10 +1090,7 @@ export function DocumentEditor({
                           {
                             title: "货款小计",
                             render: (_: unknown, __: Lot, i: number) =>
-                              yuan(
-                                Number(watchedLines[i]?.quantity ?? 0) *
-                                  Number(watchedLines[i]?.unitPrice ?? 0),
-                              ),
+                              can("price:view") ? yuanFromCents(subtotals[i] ?? 0n) : "—",
                           },
                         ]
                       : []),
@@ -1099,10 +1124,10 @@ export function DocumentEditor({
                 </Form.Item>
               </Col>
               <Col span={12}>
-                <Form.Item label="购货价格预览（最终由后端计算）">
-                  <Typography.Title level={4}>{yuan(total)}</Typography.Title>
+                <Form.Item label="货款合计（不含运费及押金）">
+                  <Typography.Title level={4}>{can("price:view") ? yuanFromCents(total) : "—"}</Typography.Title>
                   <Typography.Text type="secondary">
-                    含税价格：未确认；筒管押金单列。
+                    {perPiece ? "原单按件计价" : "单价 × 实发净重，逐行保留两位小数"}
                   </Typography.Text>
                 </Form.Item>
               </Col>
@@ -1143,7 +1168,8 @@ export function DocumentEditor({
           {["shipment", "raw_in"].includes(kind) && (
             <>
               <Col span={8}>
-                <Form.Item name="logisticsId" label="运输 / 物流单位">
+                <Form.Item name="logisticsId" label="运输 / 物流单位" dependencies={["freightAmount", "freightMethod"]}
+                  rules={[({ getFieldValue }) => ({ required: !!getFieldValue("freightMethod") || getFieldValue("freightAmount") != null, message: "请选择承运商" })]}>
                   <MasterSelect kind="logistics" />
                 </Form.Item>
               </Col>
@@ -1159,6 +1185,7 @@ export function DocumentEditor({
               </Col>
             </>
           )}
+          {kind === "shipment" && <Col span={24}><FreightFields /></Col>}
           {["raw_out", "office_out", "office_return"].includes(kind) && (
             <>
               <Col span={8}>

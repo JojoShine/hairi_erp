@@ -5,10 +5,10 @@ import { Alert, App, Button, Descriptions, Drawer, Flex, Form, Grid, Input, Sele
 import { DeleteOutlined, EditOutlined, ExportOutlined, EyeOutlined, RollbackOutlined, SendOutlined } from "@ant-design/icons";
 import type { TableColumnsType } from "antd";
 import type { ProductMovementRecord } from "../../api/src/schema";
-import { api, can, Document, DocumentInput, labels, Lot, Master, num, Page, query, send, useStore, yuan } from "./api";
+import { api, can, freightLabel, Document, DocumentInput, labels, Lot, Master, num, Page, query, send, useStore, yuan } from "./api";
 import { DateFilter, ErrorState, MasterSelect, PageHeading, RefreshButton, useMutation, useResource } from "./common";
 import { ConfigurableTable } from "./ConfigurableTable";
-import { DocumentEditor } from "./DocumentEditor";
+import { DocumentEditor, FreightFields } from "./DocumentEditor";
 import { DocumentFields, productionColumns, RawRecordDrawer } from "./Stock";
 import { productionItemName } from "./ProductionFields";
 
@@ -92,7 +92,11 @@ export function warehouseRecordColumns(page: WarehousePage, actions: (record: Do
     { key: "fulfillment", title: "物流核验状态", width: 180, render: (_, r) => r.kind === "shipment" ? fulfillmentLabel(r) : "—" },
     { key: "logistics", title: "承运商", width: 150, render: (_, r) => r.payload.snapshots?.logistics?.name || "—" },
     { key: "waybill", title: "运单 / 运输车牌", width: 190, render: (_, r) => [r.payload.waybill, r.payload.vehicle].filter(Boolean).join(" / ") || "—" },
-    { key: "unitPrice", title: "单价 元/件", width: 140, hidden: !can("price:view"), render: (_, r) => lines(r, (line) => line.unitPrice ?? "—") },
+    { key: "freightMethod", title: "运输方式", width: 120, render: (_, r) => freightLabel(r.payload.freightMethod) },
+    { key: "freightAmount", title: "物流费用", width: 140, hidden: !can("price:view"),
+      render: (_, r) => r.payload.freightAmount == null ? "未登记" : yuan(r.payload.freightAmount) },
+    { key: "unitPrice", title: "单价", width: 150, hidden: !can("price:view"),
+      render: (_, r) => lines(r, line => line.unitPrice == null ? "—" : `${line.unitPrice} 元/${line.priceUnit === "piece" ? "件" : "kg"}`) },
     { key: "total", title: "本次货款", width: 140, hidden: !can("price:view"), render: (_, r) => yuan(r.payload.total) },
     { key: "deposit", title: "筒管押金", width: 140, hidden: !can("price:view"), render: (_, r) => yuan(r.payload.deposit) },
     { key: "operator", title: "操作人员", width: 140, render: (_, r) => r.payload.operator },
@@ -170,7 +174,7 @@ export function WarehouseRecords({ page }: { page: WarehousePage }) {
     <ErrorState error={error || result.error} />
     <ConfigurableTable<Document> key={kind} listKey={`warehouse:records:${kind}`} fallbackListKeys={[`documents:${kind}`, `warehouse:history:${kind}`]}
       className="raw-in-list" rowKey="id" dataSource={result.data?.data.filter((record) => record.kind === kind)} loading={result.loading} columns={warehouseRecordColumns(page, actions, screens.md === false)}
-      scroll={{ x: page === "inbound" ? 2800 : 3300 }} pagination={{ current: pageNo, pageSize: 15, total: result.data?.total, onChange: (page) => update({ page: String(page) }) }} />
+      scroll={{ x: page === "inbound" ? 2800 : 3570 }} pagination={{ current: pageNo, pageSize: 15, total: result.data?.total, onChange: (page) => update({ page: String(page) }) }} />
     {editor && <DocumentEditor {...editor} onClose={() => setEditor(undefined)} onSaved={() => {
       setEditor(undefined);
       if (editor.kind === "return_in" && kind !== editor.kind)
@@ -273,12 +277,13 @@ export function ProductInventory() {
 }
 
 export function ShipmentVerification({ record, onClose, onSaved }: { record: Document; onClose: () => void; onSaved: () => void }) {
-  const [form] = Form.useForm<{ logisticsId: string; waybill?: string; vehicle?: string }>();
+  const [form] = Form.useForm<Pick<DocumentInput, "logisticsId" | "waybill" | "vehicle" | "freightAmount" | "freightMethod">>();
   const { busy, run, error } = useMutation("物流与发货核验已保存");
   return <Drawer open width={1020} title="发货 · 二次核验此出库记录" onClose={onClose} extra={<Button type="primary" loading={busy}
     onClick={() => run(async () => {
       const values = await form.validateFields();
-      await send(`/documents/${record.id}/warehouse/ship`, { ...values, expectedRevision: record.payload.warehouseRevision ?? 0 });
+      await send(`/documents/${record.id}/warehouse/ship`, { ...values,
+        freightAmount: can("price:edit") ? values.freightAmount : undefined, expectedRevision: record.payload.warehouseRevision ?? 0 });
     }, onSaved)}>保存</Button>}>
     <Flex vertical gap="middle">
       <Alert type="info" showIcon title="请复核客户、销售员及原批次实际量。保存仅补充物流和核验信息，不再次扣库存、登记货款或筒管押金。" />
@@ -291,7 +296,8 @@ export function ShipmentVerification({ record, onClose, onSaved }: { record: Doc
       ]} />
       <div><DocumentFields document={record} /></div>
       <Form className="shipment-verification-form" form={form} layout="vertical"
-        initialValues={{ logisticsId: record.payload.logisticsId, waybill: record.payload.waybill, vehicle: record.payload.vehicle }}>
+        initialValues={{ freightAmount: record.payload.freightAmount, freightMethod: record.payload.freightMethod,
+          logisticsId: record.payload.logisticsId, waybill: record.payload.waybill, vehicle: record.payload.vehicle }}>
         <Form.Item name="logisticsId" label="承运商 / 物流单位" rules={[{ required: true, message: "请选择承运商" }]}><MasterSelect kind="logistics" /></Form.Item>
         <Form.Item name="waybill" label="运单号" dependencies={["vehicle"]} rules={[({ getFieldValue }) => ({
           validator: (_, value: string | undefined) => value?.trim() || String(getFieldValue("vehicle") ?? "").trim() ? Promise.resolve() : Promise.reject(new Error("运单号或运输车牌至少填写一项")),

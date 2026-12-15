@@ -25,6 +25,13 @@ import { inScope, permit, scopeSql } from "./auth";
 export const D = (v: Decimal.Value) => new Decimal(v);
 export const money = (v: Decimal.Value) =>
   D(v).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2);
+export function shipmentAmount(line: Line, returning = false) {
+  if (line.unitPrice === undefined) fail("销售单价必填");
+  if (line.priceUnit === "ton") fail("销售单价请使用元/kg");
+  // Explicit per-piece prices on legacy invoices and their returns keep their original basis.
+  const basis = line.priceUnit === "piece" ? line.quantity : line.weight;
+  return money(D(basis).mul(line.unitPrice).mul(returning ? -1 : 1));
+}
 const namedProductInbound = (kind: string) => kind === "production" || kind === "return_in";
 // A posted label alone is insufficient: each original line must have deducted stock.
 const registeredRawIssue = `EXISTS(SELECT 1 FROM movements m WHERE m.document_id=d.id)
@@ -183,7 +190,7 @@ export function mask<T>(value: T, user: User): T {
   if (user.permissions.includes("price:view")) return value;
   return JSON.parse(
     JSON.stringify(value, (key, v: unknown) =>
-      /^(unitPrice|normalizedUnitPrice|unit_price|referencePrice|total|deposit|amount|allocated|paid|unallocated|refund|sales|purchase|money|priceFlag)$/.test(
+      /^(unitPrice|normalizedUnitPrice|unit_price|referencePrice|freightAmount|total|deposit|amount|allocated|paid|unallocated|refund|sales|purchase|money|priceFlag)$/.test(
         key,
       )
         ? undefined
@@ -397,10 +404,16 @@ export class DocumentsService {
     input = await this.resolveInboundItems(input, user, c, doc);
     input = this.normalizeTubeDeposit(input, user, doc);
     const priced = user.permissions.includes("price:edit") && user.permissions.includes("price:view");
+    if (!priced && input.freightAmount !== undefined && input.freightAmount !== doc.payload.freightAmount)
+      fail("无价格编辑权限");
+    if (!priced && doc.payload.freightAmount !== undefined && input.logisticsId !== doc.payload.logisticsId)
+      fail("已登记物流费用，请由有价格权限的人员更换承运商");
     const corrected: DocumentInput = { ...input,
       ...(input.kind === "return_in" ? { returnShipmentId: input.returnShipmentId } : {}),
       customerId: input.customerId, workshopId: input.workshopId, salespersonId: input.salespersonId,
       logisticsId: input.logisticsId, waybill: input.waybill, vehicle: input.vehicle, orderNumber: input.orderNumber,
+      freightMethod: input.freightMethod,
+      freightAmount: priced ? input.freightAmount : doc.payload.freightAmount,
       priceFlag: priced ? input.priceFlag : doc.payload.priceFlag,
       tubes: input.tubes.map((tube, index) => ({ ...tube,
         unitPrice: input.tubeDepositWaived ? "0" : priced ? tube.unitPrice
@@ -408,6 +421,7 @@ export class DocumentsService {
       })),
       lines: input.lines.map((line, index) => {
         const old = doc.payload.lines[index]!;
+        if (doc.kind === "shipment" && old.priceUnit !== line.priceUnit) fail("已登记的出库单不能更换计价单位");
         if (!priced && line.unitPrice !== undefined && line.unitPrice !== old.unitPrice)
           fail("无价格编辑权限");
         return { ...line, unitPrice: priced ? line.unitPrice : old.unitPrice };
@@ -490,8 +504,7 @@ export class DocumentsService {
           // Stored lot identity and prices remain authoritative; only actual amounts are edited here.
           Object.assign(line, { itemId: old.itemId, batch: old.batch, spec: old.spec,
             variety: old.variety, grade: old.grade, lotNumber: old.lotNumber });
-          if (line.unitPrice === undefined || line.priceUnit !== "piece") fail("销售单价必填，单位为元/件");
-          const amount = money(D(line.quantity).mul(line.unitPrice));
+          const amount = shipmentAmount(line);
           total = total.plus(amount);
           await c.query("UPDATE charges SET amount=$3,party_id=$4 WHERE document_id=$1 AND line_index=$2",
             [doc.id, index, amount, corrected.customerId]);
@@ -526,9 +539,11 @@ export class DocumentsService {
     }
     const reviewChanged = JSON.stringify({ customer: corrected.customerId, salesperson: corrected.salespersonId,
       lines: corrected.lines, actualTime: corrected.actualTime, logistics: corrected.logisticsId,
+      freightAmount: corrected.freightAmount, freightMethod: corrected.freightMethod,
       waybill: corrected.waybill, vehicle: corrected.vehicle }) !== JSON.stringify({
       customer: doc.payload.customerId, salesperson: doc.payload.salespersonId, lines: doc.payload.lines,
-      actualTime: doc.payload.actualTime, logistics: doc.payload.logisticsId, waybill: doc.payload.waybill, vehicle: doc.payload.vehicle });
+      actualTime: doc.payload.actualTime, logistics: doc.payload.logisticsId,
+      freightAmount: doc.payload.freightAmount, freightMethod: doc.payload.freightMethod, waybill: doc.payload.waybill, vehicle: doc.payload.vehicle });
     const payload: Document["payload"] = { ...doc.payload, ...corrected, snapshots,
       total: money(total), deposit: money(deposit), warehouseRevision: (doc.payload.warehouseRevision ?? 0) + 1,
       ...(doc.kind === "shipment" && reviewChanged ? { fulfillment: { ...doc.payload.fulfillment, state: "needs_review" } } : {}),
@@ -540,7 +555,7 @@ export class DocumentsService {
     await audit(c, user.id, "warehouse.correct", doc.id, { before: doc.payload, after: payload, ledgerChanged });
     return mask(await this.get(doc.id, user, c), user);
   }
-  async verifyShipment(id: string, input: { logisticsId: string; waybill?: string; vehicle?: string; expectedRevision: number }, user: User) {
+  async verifyShipment(id: string, input: Pick<DocumentInput, "waybill" | "vehicle" | "freightAmount" | "freightMethod"> & { logisticsId: string; expectedRevision: number }, user: User) {
     permit(user, "warehouse:edit");
     permit(user, "warehouse:post");
     if (!input.waybill?.trim() && !input.vehicle?.trim()) fail("请填写运单号或运输车牌");
@@ -556,14 +571,19 @@ export class DocumentsService {
         [id], c,
       );
       if (!registered) fail("历史出库库存流水不完整，请先核对实际出库，不能直接确认发货");
+      if (input.freightAmount !== undefined) permit(user, "price:edit");
+      if (doc.payload.freightAmount !== undefined && input.logisticsId !== doc.payload.logisticsId) permit(user, "price:edit");
+      const freightAmount = input.freightAmount ?? doc.payload.freightAmount;
+      const freightMethod = input.freightMethod ?? doc.payload.freightMethod;
       if (doc.payload.fulfillment?.state === "verified" && doc.payload.logisticsId === input.logisticsId &&
+          doc.payload.freightAmount === freightAmount && doc.payload.freightMethod === freightMethod &&
           (doc.payload.waybill ?? "") === (input.waybill ?? "") && (doc.payload.vehicle ?? "") === (input.vehicle ?? ""))
         return mask(doc, user);
       this.checkWarehouseRevision(doc, input.expectedRevision);
       if (doc.payload.fulfillment?.state === "verified") fail("记录已核验，请通过修改更正后重新核验");
       const logistics = await master(c, input.logisticsId, "logistics");
       const payload: Document["payload"] = { ...doc.payload, logisticsId: input.logisticsId,
-        waybill: input.waybill, vehicle: input.vehicle,
+        waybill: input.waybill, vehicle: input.vehicle, freightAmount, freightMethod,
         snapshots: { ...doc.payload.snapshots, logistics }, warehouseRevision: (doc.payload.warehouseRevision ?? 0) + 1,
         fulfillment: { state: "verified", verifiedBy: user.id, verifiedName: user.name, verifiedAt: new Date().toISOString() },
       };
@@ -650,7 +670,7 @@ export class DocumentsService {
       fail("请填写货品名称，或提供已有成品档案");
     if (
       !user.permissions.includes("price:edit") &&
-      (input.lines.some((l) => l.unitPrice !== undefined) ||
+      (input.freightAmount !== undefined || input.lines.some((l) => l.unitPrice !== undefined) ||
         input.tubes.some((t) => D(t.unitPrice).gt(0)))
     )
       fail("无价格编辑权限，请留空单价或由有权限人员补充");
@@ -1286,6 +1306,7 @@ export class DocumentsService {
               fail("已关联生产的用料不能退回，请先更正生产入库");
           }
           line.unitPrice = original!.unitPrice;
+          if (kind === "shipment_return") line.priceUnit = original!.priceUnit;
         } else {
           if (D(lot.quantity).lt(qty) || D(lot.weight).lt(net))
             throw new ConflictException(
@@ -1317,11 +1338,7 @@ export class DocumentsService {
         ],
       );
       if (kind === "shipment" || kind === "shipment_return") {
-        if (line.unitPrice === undefined) fail("销售单价必填，单位为元/件");
-        if (line.priceUnit !== "piece") fail("发货只支持明确的元/件单价");
-        const amount = money(
-          qty.mul(line.unitPrice!).mul(kind === "shipment_return" ? -1 : 1),
-        );
+        const amount = shipmentAmount(line, kind === "shipment_return");
         total = total.plus(amount);
         await c.query(
           "INSERT INTO charges(document_id,line_index,party_id,item_id,direction,amount,confirmed) VALUES($1,$2,$3,$4,'receivable',$5,$6)",

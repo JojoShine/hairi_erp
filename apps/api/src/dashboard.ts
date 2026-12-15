@@ -186,7 +186,7 @@ export class DashboardService {
         shippingTrends,
         planNote:
           "无计划时达成率显示未维护；实际产量仅取已过账生产入库，包含按业务日发生的冲销。",
-        priceNote: "货款为原始元/件报价合计，排除筒管押金，税额待财务确认。",
+        priceNote: "货款按各出库明细的原始计价单位计算，排除筒管押金，税额待财务确认。",
       },
       user,
     );
