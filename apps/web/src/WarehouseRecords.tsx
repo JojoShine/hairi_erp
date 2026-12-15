@@ -299,6 +299,7 @@ export function ShipmentVerification({ record, onClose, onSaved }: { record: Doc
         initialValues={{ freightAmount: record.payload.freightAmount, freightMethod: record.payload.freightMethod,
           logisticsId: record.payload.logisticsId, waybill: record.payload.waybill, vehicle: record.payload.vehicle }}>
         <Form.Item name="logisticsId" label="承运商 / 物流单位" rules={[{ required: true, message: "请选择承运商" }]}><MasterSelect kind="logistics" /></Form.Item>
+        <FreightFields required />
         <Form.Item name="waybill" label="运单号" dependencies={["vehicle"]} rules={[({ getFieldValue }) => ({
           validator: (_, value: string | undefined) => value?.trim() || String(getFieldValue("vehicle") ?? "").trim() ? Promise.resolve() : Promise.reject(new Error("运单号或运输车牌至少填写一项")),
         })]}><Input maxLength={300} placeholder="请输入运单号" /></Form.Item>

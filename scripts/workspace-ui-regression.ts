@@ -1787,6 +1787,9 @@ async function checkStoreAndRendering() {
     return ShipmentVerification({ record: pendingShipment, onClose: () => {}, onSaved: () => {} }).props.children;
   }
   const verificationHtml = renderToStaticMarkup(React.createElement(App, null, React.createElement(VerificationBody)));
+  const verificationForm = verificationHtml.match(/<form[^>]*shipment-verification-form[^>]*>[\s\S]*?<\/form>/)?.[0] ?? "";
+  assert.match(verificationForm, /<input[^>]*id="freightMethod"/);
+  assert.match(verificationForm, /<input[^>]*id="freightAmount"/);
   for (const text of ["真实销售客户", "真实销售员", "业务批次-789", "承运商", "运单号", "运输车牌", "物流费用", "运输方式"])
     assert.ok(verificationHtml.includes(text), `verification missing ${text}`);
   assert.doesNotMatch(verificationHtml, /HR-|SYS-SHIPMENT|salesperson-id|22222222-2222/);
