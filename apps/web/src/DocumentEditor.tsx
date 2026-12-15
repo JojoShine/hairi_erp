@@ -147,11 +147,11 @@ export function shipmentStockError(lot: Pick<Lot, "quantity" | "weight">, field:
   if (value == null || value === "") return;
   const actual = Number(value);
   if (field === "quantity") {
-    if (!Number.isInteger(actual) || actual <= 0) return "实发件数须为正整数";
-    if (actual > Number(lot.quantity)) return `实发件数不能超过可用库存 ${num(lot.quantity)} 件`;
+    if (!Number.isInteger(actual) || actual <= 0) return "须为正整数";
+    if (actual > Number(lot.quantity)) return `最多 ${num(lot.quantity)} 件`;
   } else {
-    if (!Number.isFinite(actual) || actual <= 0) return "实发净重须大于 0";
-    if (actual > Number(lot.weight)) return `实发净重不能超过可用库存 ${num(lot.weight)} kg`;
+    if (!Number.isFinite(actual) || actual <= 0) return "须大于 0 kg";
+    if (actual > Number(lot.weight)) return `最多 ${num(lot.weight)} kg`;
   }
 }
 
@@ -1082,13 +1082,16 @@ export function DocumentEditor({
                 <Table<Lot>
                   rowKey="id"
                   dataSource={selectedStock}
+                  className={kind === "shipment" ? "shipment-lines" : undefined}
+                  tableLayout={kind === "shipment" ? "fixed" : undefined}
                   pagination={false}
                   size="small"
                   scroll={{ x: 800 }}
                   columns={[
-                    { title: "已选批次", dataIndex: "batch" },
+                    { title: "已选批次", dataIndex: "batch", width: kind === "shipment" ? "21%" : undefined },
                     {
                       title: "实发数量 / 件",
+                      width: kind === "shipment" ? "22%" : undefined,
                       render: (_, lot, i) => (
                         <Form.Item
                           name={[i, "quantity"]}
@@ -1101,6 +1104,7 @@ export function DocumentEditor({
                     },
                     {
                       title: "实发净重 kg",
+                      width: kind === "shipment" ? "23%" : undefined,
                       render: (_, lot, i) => (
                         <Form.Item
                           name={[i, "weight"]}
@@ -1120,10 +1124,11 @@ export function DocumentEditor({
                       ? [
                           {
                             title: perPiece ? "单价 元/件（历史）" : "单价 元/kg",
+                            width: kind === "shipment" ? "19%" : undefined,
                             render: (_: unknown, __: Lot, i: number) => (
                               <Form.Item
                                 name={[i, "unitPrice"]}
-                                rules={[{ required: !existing || can("price:view") }]}
+                                rules={[{ required: !existing || can("price:view"), message: "请输入单价" }]}
                                 style={{ margin: 0 }}
                               >
                                 <PrecisionInputNumber

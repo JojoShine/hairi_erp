@@ -130,6 +130,20 @@ body {
 .shipment-verification-form > .ant-form-item:last-child {
   margin-block-end: 0;
 }
+.shipment-lines .ant-form-item .ant-form-item-control {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--ant-margin-xs);
+}
+.shipment-lines .ant-form-item-control-input {
+  flex: none;
+}
+.shipment-lines .ant-form-item-explain {
+  font-size: var(--ant-font-size-sm);
+  line-height: var(--ant-line-height);
+  overflow-wrap: anywhere;
+}
 .ant-table-tbody > tr > .ant-table-cell {
   vertical-align: middle;
 }
