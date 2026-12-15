@@ -1234,7 +1234,8 @@ async function checkStoreAndRendering() {
     globalThis.fetch = originalFetch;
     useStore.setState({ token: originalToken });
   }
-  const { DocumentEditor, shipmentDescription, ShipmentTubeFields, shipmentTubes, hasTubeInput } = await import("../apps/web/src/DocumentEditor");
+  const { DocumentEditor, shipmentDescription, ShipmentTubeFields, shipmentTubes, hasTubeInput,
+    shipmentAvailability, shipmentStockError } = await import("../apps/web/src/DocumentEditor");
   const shipmentUser = { ...user, permissions: ["warehouse:view", "warehouse:create", "warehouse:edit", "price:view"] };
   useStore.setState({ user: shipmentUser });
   useStore.getInitialState().user = shipmentUser;
@@ -1511,6 +1512,22 @@ async function checkStoreAndRendering() {
   const inventoryHtml = renderToStaticMarkup(React.createElement(App, null, React.createElement(ProductInventory)));
   assert.match(inventoryHtml, /成品批次与仓库结存汇总|结存件数|结存净重/);
   const currentStock = { ...productionTrace.lot, quantity: "5", weight: "63" };
+  const availableLot = { ...currentStock, quantity: "16", weight: "400" };
+  assert.equal(shipmentStockError(availableLot, "quantity", 12), undefined);
+  assert.match(shipmentStockError(availableLot, "weight", 500) ?? "", /400 kg/);
+  assert.match(shipmentStockError(availableLot, "quantity", 17) ?? "", /16 件/);
+  assert.equal(shipmentStockError(availableLot, "quantity", "16"), undefined);
+  assert.equal(shipmentStockError(availableLot, "weight", "400.000"), undefined);
+  assert.ok(shipmentStockError(availableLot, "weight", 400.001));
+  assert.ok(shipmentStockError(availableLot, "quantity", 0));
+  assert.ok(shipmentStockError(availableLot, "weight", 0));
+  const previousShipment: Document = { ...shipmentRecord, status: "posted", payload: { ...shipmentRecord.payload,
+    lines: [{ ...shipmentRecord.payload.lines[0]!, lotId: availableLot.id, quantity: "2", weight: "0.2" }] } };
+  const restored = shipmentAvailability({ ...availableLot, weight: "0.1" }, previousShipment);
+  assert.equal(restored.quantity, "18");
+  assert.equal(restored.weight, "0.300");
+  assert.equal(shipmentAvailability(availableLot, { ...previousShipment, status: "draft" }), availableLot);
+  assert.equal(shipmentAvailability({ ...availableLot, id: "other" }, previousShipment).quantity, "16");
   const openedHistory: string[] = [];
   let selectedLot = "";
   const stockColumns = productInventoryColumns((lot, direction) => { openedHistory.push(`${lot.id}:${direction}`); }, (lot) => { selectedLot = lot.id; });

@@ -131,6 +131,30 @@ export function shipmentDescription(document: Document) {
     batches.length > 2 ? `另 ${batches.length - 2} 个批次` : undefined,
   ].filter((value) => value?.trim()).join(" · ") || "查看原发货记录";
 }
+export function shipmentAvailability(lot: Lot, existing?: Document): Lot {
+  // 更正时库存已经扣过原单，只有本单原批次可以加回原出库量。
+  if (existing?.status !== "posted") return lot;
+  const original = existing.payload.lines.find(line => line.lotId === lot.id);
+  if (!original) return lot;
+  return {
+    ...lot,
+    quantity: String(Number(lot.quantity) + Number(original.quantity)),
+    weight: (Number(lot.weight) + Number(original.weight)).toFixed(3),
+  };
+}
+
+export function shipmentStockError(lot: Pick<Lot, "quantity" | "weight">, field: "quantity" | "weight", value?: string | number | null) {
+  if (value == null || value === "") return;
+  const actual = Number(value);
+  if (field === "quantity") {
+    if (!Number.isInteger(actual) || actual <= 0) return "实发件数须为正整数";
+    if (actual > Number(lot.quantity)) return `实发件数不能超过可用库存 ${num(lot.quantity)} 件`;
+  } else {
+    if (!Number.isFinite(actual) || actual <= 0) return "实发净重须大于 0";
+    if (actual > Number(lot.weight)) return `实发净重不能超过可用库存 ${num(lot.weight)} kg`;
+  }
+}
+
 export function DocumentEditor({
   kind,
   existing,
@@ -222,6 +246,7 @@ export function DocumentEditor({
     kind,
   );
   const [search, setSearch] = useState("");
+  const [retainedLots, setRetainedLots] = useState<Lot[]>([]);
   const warehouseId = Form.useWatch("warehouseId", form);
   const customerId = Form.useWatch("customerId", form);
   const watchedLines = Form.useWatch("lines", form) ?? [];
@@ -442,7 +467,7 @@ export function DocumentEditor({
     }));
   };
   const selectedLots = selected
-    .map((id) => inventory.data?.data.find((l) => l.id === id) ?? (initialLot?.id === id ? initialLot : undefined) ??
+    .map((id) => inventory.data?.data.find((l) => l.id === id) ?? retainedLots.find(l => l.id === id) ?? (initialLot?.id === id ? initialLot : undefined) ??
       (existing?.payload.lines.some((line) => line.lotId === id) ? (() => {
         const index = existing.payload.lines.findIndex((line) => line.lotId === id);
         const line = existing.payload.lines[index]!;
@@ -451,10 +476,26 @@ export function DocumentEditor({
           quantity: "0", weight: "0", origin_id: "" } satisfies Lot;
       })() : undefined))
     .filter((l): l is Lot => !!l);
+  const available = (lot: Lot) => kind === "shipment" ? shipmentAvailability(lot, existing) : lot;
+  const selectedStock = selectedLots.map(available);
+  const invalidStock = kind === "shipment" ? selectedStock.map((lot, i) =>
+    shipmentStockError(lot, "quantity", watchedLines[i]?.quantity) ||
+    shipmentStockError(lot, "weight", watchedLines[i]?.weight)) : [];
+  const hasStockError = invalidStock.some(Boolean);
+  const stockRules = (lot: Lot, field: "quantity" | "weight") => {
+    if (kind !== "shipment") return [{ required: true }];
+    return [
+      { required: true, message: field === "quantity" ? "请输入实发件数" : "请输入实发净重" },
+      { validator: async (_: unknown, value: string | number | null) => {
+        const message = shipmentStockError(lot, field, value);
+        if (message) throw new Error(message);
+      } },
+    ];
+  };
   const perPiece = existing?.payload.lines[0]?.priceUnit === "piece" ||
     (kind === "shipment_return" && sourceDoc?.payload.lines[0]?.priceUnit === "piece");
   const subtotals = kind === "shipment" || kind === "shipment_return"
-    ? watchedLines.map(line => lineCents((perPiece ? line.quantity : line.weight) ?? 0, line.unitPrice ?? 0))
+    ? watchedLines.map((line, i) => invalidStock[i] ? 0n : lineCents((perPiece ? line.quantity : line.weight) ?? 0, line.unitPrice ?? 0))
     : [];
   const total = subtotals.reduce((sum, value) => sum + value, 0n);
   const itemForm = (
@@ -504,7 +545,7 @@ export function DocumentEditor({
             <Button
               type="primary"
               loading={busy}
-              disabled={warehouseWorkflow ? !can("warehouse:post") : (rawOut || rawReturn) && (!can("raw:post") || (rawReturn && (returnLoading || !sourceDoc)))}
+              disabled={warehouseWorkflow ? !can("warehouse:post") || hasStockError : (rawOut || rawReturn) && (!can("raw:post") || (rawReturn && (returnLoading || !sourceDoc)))}
               onClick={() => submit(true)}
             >
               保存
@@ -993,11 +1034,16 @@ export function DocumentEditor({
             <Space style={{ marginBottom: 12 }}>
               <Input.Search
                 placeholder="货品、规格或批次"
-                onSearch={setSearch}
+                onSearch={(value) => {
+                  if (kind === "shipment") setRetainedLots(selectedLots);
+                  setSearch(value);
+                }}
                 allowClear
               />
               <Typography.Text type="secondary">
-                先选仓库，可用量以保存时为准
+                {kind === "shipment" && existing?.status === "posted"
+                  ? "可用量已加回本单原出库件数和净重，以保存时为准"
+                  : "先选仓库，可用量以保存时为准"}
               </Typography.Text>
             </Space>
             <ErrorState error={inventory.error} />
@@ -1005,7 +1051,7 @@ export function DocumentEditor({
               rowKey="id"
               size="small"
               loading={inventory.loading}
-              dataSource={inventory.data?.data.filter((l) =>
+              dataSource={inventory.data?.data.map(available).filter((l) =>
                 returning
                   ? sourceDoc?.payload.lines.some((x) => x.lotId === l.id)
                   : Number(l.quantity) > 0 || Number(l.weight) > 0,
@@ -1013,8 +1059,10 @@ export function DocumentEditor({
               rowSelection={{
                 type: combination ? "checkbox" : "radio",
                 selectedRowKeys: selected,
+                preserveSelectedRowKeys: kind === "shipment",
                 onChange: choose,
-                getCheckboxProps: () => ({ disabled: warehouseWorkflow && existing?.status === "posted" }),
+                getCheckboxProps: (lot) => ({ disabled: (warehouseWorkflow && existing?.status === "posted") ||
+                  (kind === "shipment" && (Number(lot.quantity) <= 0 || Number(lot.weight) <= 0)) }),
               }}
               scroll={{ x: 640 }}
               pagination={{ pageSize: 5 }}
@@ -1033,7 +1081,7 @@ export function DocumentEditor({
               {() => (
                 <Table<Lot>
                   rowKey="id"
-                  dataSource={selectedLots}
+                  dataSource={selectedStock}
                   pagination={false}
                   size="small"
                   scroll={{ x: 800 }}
@@ -1041,10 +1089,10 @@ export function DocumentEditor({
                     { title: "已选批次", dataIndex: "batch" },
                     {
                       title: "实发数量 / 件",
-                      render: (_, __, i) => (
+                      render: (_, lot, i) => (
                         <Form.Item
                           name={[i, "quantity"]}
-                          rules={[{ required: true }]}
+                          rules={stockRules(lot, "quantity")}
                           style={{ margin: 0 }}
                         >
                           <PrecisionInputNumber min={0} precision={0} placeholder="请输入实发件数" />
@@ -1053,10 +1101,10 @@ export function DocumentEditor({
                     },
                     {
                       title: "实发净重 kg",
-                      render: (_, __, i) => (
+                      render: (_, lot, i) => (
                         <Form.Item
                           name={[i, "weight"]}
-                          rules={[{ required: true }]}
+                          rules={stockRules(lot, "weight")}
                           style={{ margin: 0 }}
                         >
                           <PrecisionInputNumber
@@ -1090,7 +1138,7 @@ export function DocumentEditor({
                           {
                             title: "货款小计",
                             render: (_: unknown, __: Lot, i: number) =>
-                              can("price:view") ? yuanFromCents(subtotals[i] ?? 0n) : "—",
+                              can("price:view") && !invalidStock[i] ? yuanFromCents(subtotals[i] ?? 0n) : "—",
                           },
                         ]
                       : []),
@@ -1125,7 +1173,7 @@ export function DocumentEditor({
               </Col>
               <Col span={12}>
                 <Form.Item label="货款合计（不含运费及押金）">
-                  <Typography.Title level={4}>{can("price:view") ? yuanFromCents(total) : "—"}</Typography.Title>
+                  <Typography.Title level={4}>{can("price:view") && !hasStockError ? yuanFromCents(total) : "—"}</Typography.Title>
                   <Typography.Text type="secondary">
                     {perPiece ? "原单按件计价" : "单价 × 实发净重，逐行保留两位小数"}
                   </Typography.Text>
