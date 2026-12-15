@@ -72,10 +72,12 @@ export function useMutation(successMessage = "操作成功", showErrorToast = tr
 export function MasterSelect({
   kind,
   initial,
+  includeInactive = false,
+  search = "",
   ...props
-}: SelectProps<string> & { kind: string; initial?: Master }) {
+}: SelectProps<string> & { kind: string; initial?: Master; includeInactive?: boolean; search?: string }) {
   const result = useResource<Page<Master>>(
-    `/dictionary?kind=${kind}&pageSize=500`,
+    `/dictionary?kind=${kind}&pageSize=500` + (search ? "&q=" + encodeURIComponent(search) : ""),
   );
   return (
     <Select<string>
@@ -85,9 +87,9 @@ export function MasterSelect({
       placeholder={`选择${labels[kind] ?? kind}`}
       loading={result.loading}
       options={[
-        ...(result.data?.data.filter((m) => m.active) ?? []),
-        ...(initial && !result.data?.data.some((m) => m.active && m.id === initial.id) ? [initial] : []),
-      ].map((m) => ({ value: m.id, label: `${m.code} · ${m.name}`, disabled: !m.active }))}
+        ...(result.data?.data.filter((m) => includeInactive || m.active) ?? []),
+        ...(initial && !result.data?.data.some((m) => (includeInactive || m.active) && m.id === initial.id) ? [initial] : []),
+      ].map((m) => ({ value: m.id, label: `${m.code} · ${m.name}${includeInactive && !m.active ? "（已停用）" : ""}`, disabled: !includeInactive && !m.active }))}
       notFoundContent={result.error || undefined}
       {...props}
     />

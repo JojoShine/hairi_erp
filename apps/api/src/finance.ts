@@ -82,7 +82,7 @@ interface ShipmentReceivable {
   latest_receipt_amount: string;
 }
 // A product selects complete shipments. Receipts are never apportioned to other products.
-async function shipmentReceivables(f: Partial<Filters>, user: User, client: typeof pool | PoolClient, id?: string) {
+export async function shipmentReceivables(f: Partial<Filters>, user: User, client: typeof pool | PoolClient, id?: string) {
   const v: unknown[] = [];
   let where = "WHERE d.kind='shipment' AND d.status='posted'";
   where += scopeSql(user, "d", v);

@@ -1,3 +1,4 @@
+import { CustomerStatementExport } from "./CustomerStatementExport";
 import { ConfigurableTable } from "./ConfigurableTable";
 import { type ComponentRef, useRef, useState } from "react";
 import {
@@ -310,7 +311,7 @@ export function Finance() {
       <PageHeading
         title="销售出库回款"
         description="每笔出库一行 · 按次登记回款，累计及未回货款实时更新"
-        actions={<RefreshButton onClick={result.refresh} />}
+        actions={<><CustomerStatementExport customerId={customerId} /><RefreshButton onClick={result.refresh} /></>}
       />
       <Space wrap style={{ marginBottom: 20 }}>
         <DateFilter />

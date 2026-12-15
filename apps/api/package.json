@@ -18,6 +18,7 @@
     "@nestjs/platform-express": "11.2.12",
     "decimal.js": "10.6.0",
     "dotenv": "17.2.3",
+    "exceljs-community": "5.3.0",
     "lunar-typescript": "1.8.8",
     "pg": "8.23.1",
     "reflect-metadata": "0.2.2",

@@ -5,6 +5,8 @@ import {
   ConflictException,
   Delete,
   Get,
+  Header,
+  StreamableFile,
   Inject,
   NotFoundException,
   Param,
@@ -40,6 +42,7 @@ import {
 import { DocumentsService, mask, master } from "./documents";
 import { allocationInput, chargePaymentInput, FinanceService, paymentInput, shipmentReceiptInput, shipmentReceiptEntryInput, shipmentReceiptAmountInput } from "./finance";
 import { tubeReturnInput, tubeShipmentEditInput, tubeDepositReceiptInput, tubeDepositAssignmentInput, tubeDepositCorrectionInput, TubesService } from "./tubes";
+import { customerStatement, statementInput } from "./customerStatement";
 import { DashboardService } from "./dashboard";
 import { attachmentInput, AttachmentsService } from "./attachments";
 import { lockDictionaryCodes, nextDictionaryCode } from "./dictionaryCodes";
@@ -414,6 +417,15 @@ export class FinanceController {
   ) {}
   @Get() report(@Query() q: unknown, @Req() req: AuthRequest) {
     return this.service.report(filters.parse(q), req.user);
+  }
+  @Get("customer-statement")
+  @Header("Cache-Control", "private, no-store")
+  async statement(@Query() q: unknown, @Req() req: AuthRequest) {
+    const { bytes, filename } = await customerStatement(statementInput.parse(q), req.user);
+    return new StreamableFile(bytes, {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      disposition: "attachment; filename*=UTF-8''" + encodeURIComponent(filename),
+    });
   }
   @Get("shipments") shipments(@Query() q: unknown, @Req() req: AuthRequest) {
     return this.service.shipments(filters.parse(q), req.user);

@@ -1,3 +1,4 @@
+import { CustomerStatementExport } from "./CustomerStatementExport";
 import { useEffect, useState } from "react";
 import { Alert, Button, Card, Col, DatePicker, Form, Modal, Row, Select, Space, Statistic, Switch, Spin, Tabs, Tag, Typography } from "antd";
 import dayjs from "dayjs";
@@ -238,7 +239,7 @@ export function Tubes() {
   const pendingDocuments = new Set(pending.map((receipt) => receipt.document_id));
   return <>
     <PageHeading title="客户筒管台账" description="按筒管规格查看发出、归还与押金回款"
-      actions={<RefreshButton onClick={result.refresh} />} />
+      actions={<><CustomerStatementExport customerId={customerId} /><RefreshButton onClick={result.refresh} /></>} />
     <Space wrap style={{ marginBottom: 20 }}>
       <DateFilter />
       <MasterSelect kind="customer" style={{ width: 240 }} value={customerId}

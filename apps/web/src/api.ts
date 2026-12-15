@@ -72,12 +72,9 @@ export const useStore = create<Session>((set, get) => ({
     set({ start, end });
   },
 }));
-export async function api<T>(
-  path: string,
-  options: RequestInit = {},
-): Promise<T> {
+async function request(path: string, options: RequestInit = {}) {
   const token = useStore.getState().token;
-  const res = await fetch(`${prefix}/api${path}`, {
+  return fetch(`${prefix}/api${path}`, {
     ...options,
     headers: {
       "Content-Type": "application/json",
@@ -85,6 +82,8 @@ export async function api<T>(
       ...options.headers,
     },
   });
+}
+async function parseResponse<T>(res: Response): Promise<T> {
   const raw = await res.text();
   let body: unknown;
   try {
@@ -101,6 +100,21 @@ export async function api<T>(
     );
   }
   return body as T;
+}
+export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
+  return parseResponse<T>(await request(path, options));
+}
+export async function downloadStatement(path: string) {
+  const res = await request(path);
+  if (!res.ok) return parseResponse<never>(res);
+  if (!res.headers.get("content-type")?.includes("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+    throw new Error("对账单下载失败，请稍后重试");
+  const filename = res.headers.get("content-disposition")?.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  const link = document.createElement("a");
+  link.download = filename ? decodeURIComponent(filename) : "客户对账单.xlsx";
+  link.href = URL.createObjectURL(await res.blob());
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }
 export const send = <T>(path: string, body: unknown = {}, method = "POST") =>
   api<T>(path, { method, body: JSON.stringify(body) });

@@ -411,7 +411,7 @@ export function System({ section }: { section: SystemSection }) {
           </Form.Item>
           <Typography.Paragraph type="secondary">
             view 查看 · create 新增 · edit 编辑草稿 · post 保存 · reverse 冲销 ·
-            price 价格。导出接口尚未交付，export 权限为预留。
+            price 价格 · export 导出。客户对账单需要仓库、财务和筒管的查看及导出权限，以及价格查看权限。
           </Typography.Paragraph>
           <Form.Item
             name="permissions"

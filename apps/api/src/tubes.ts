@@ -83,7 +83,7 @@ function outstandingDeposit(amount: string, allocated: string) {
   return balance.gt(0) ? money(balance) : "0.00";
 }
 type BalanceRow = Pick<TubeReportIssue, "id" | "quantity" | "unit_price" | "current_balance">;
-function issueAccount(issue: BalanceRow, allocated: string, active: boolean) {
+export function issueAccount(issue: BalanceRow, allocated: string, active: boolean) {
   const amount = money(D(issue.current_balance).mul(issue.unit_price));
   const totalDeposit = money(D(issue.quantity).mul(issue.unit_price));
   // A return can only offset deposit that cash has not already settled on this line.
@@ -91,7 +91,7 @@ function issueAccount(issue: BalanceRow, allocated: string, active: boolean) {
   return { totalDeposit, amount, allocated, outstanding: outstandingDeposit(amount, allocated),
     returnCredit, settled: money(D(allocated).plus(returnCredit)) };
 }
-function shipmentAccount(lines: ReturnType<typeof issueAccount>[], pending: string) {
+export function shipmentAccount(lines: ReturnType<typeof issueAccount>[], pending: string) {
   const sum = (key: keyof ReturnType<typeof issueAccount>) => money(lines.reduce((total, line) => total.plus(line[key]), D(0)));
   const allocated = money(D(sum("allocated")).plus(pending));
   const unpaid = sum("outstanding");
@@ -100,6 +100,14 @@ function shipmentAccount(lines: ReturnType<typeof issueAccount>[], pending: stri
   // Until a legacy receipt is assigned, count its cash only once in the shipment totals.
   const returnCredit = outstandingDeposit(sum("returnCredit"), outstandingDeposit(pending, unpaid));
   return { amount: sum("amount"), allocated, outstanding, totalDeposit, returnCredit, settled: money(D(allocated).plus(returnCredit)) };
+}
+export function issueBalances(ids: string[], active: boolean, c: PoolClient) {
+  return rows<BalanceRow & { document_id: string; allocated: string; line_index: number; spec_name: string; spec_detail: string | null }>(
+    `SELECT t.document_id,t.id,t.quantity,t.unit_price,t.line_index,spec.name spec_name,spec.data->>'spec' spec_detail,
+       CASE WHEN $2 THEN t.quantity-COALESCE((SELECT sum(quantity) FROM tube_returns WHERE issue_id=t.id),0) ELSE 0 END AS current_balance,
+       COALESCE((SELECT sum(amount) FROM tube_deposit_receipts WHERE document_id=t.document_id AND issue_id=t.id),0) AS allocated
+     FROM tube_issues t JOIN masters spec ON spec.id=t.spec_id WHERE t.document_id=ANY($1::uuid[]) ORDER BY t.document_id,t.line_index`, [ids, active], c,
+  );
 }
 @Injectable()
 export class TubesService {
@@ -282,12 +290,7 @@ export class TubesService {
     });
   }
   private async balances(doc: Document, c: PoolClient) {
-    const issues = await rows<BalanceRow & { allocated: string }>(
-      `SELECT t.id,t.quantity,t.unit_price,
-         CASE WHEN $2 THEN t.quantity-COALESCE((SELECT sum(quantity) FROM tube_returns WHERE issue_id=t.id),0) ELSE 0 END AS current_balance,
-         COALESCE((SELECT sum(amount) FROM tube_deposit_receipts WHERE document_id=t.document_id AND issue_id=t.id),0) AS allocated
-       FROM tube_issues t WHERE t.document_id=$1`, [doc.id, doc.status === "posted"], c,
-    );
+    const issues = await issueBalances([doc.id], doc.status === "posted", c);
     const [unassigned] = await rows<{ amount: string }>(
       "SELECT COALESCE(sum(amount),0)::text amount FROM tube_deposit_receipts WHERE document_id=$1 AND issue_id IS NULL", [doc.id], c,
     );

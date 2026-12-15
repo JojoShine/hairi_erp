@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { parse } from "dotenv";
 import { Pool } from "pg";
+import { Workbook } from "exceljs-community";
 import type { Document, DocumentInput, Lot, Master, ProductBatch, ProductMovementRecord, TubeShipmentDetail } from "../apps/api/src/schema";
 
 const env = parse(readFileSync(".env.test"));
@@ -659,6 +660,23 @@ async function main() {
   const legacyReceipt = (await pool.query<{id: string; version: string}>(
     `INSERT INTO tube_deposit_receipts(document_id,original_amount,amount,business_date,method,created_by,request_key)
      VALUES($1,120,120,'2026-12-11',$2,$3,$4) RETURNING id,version`, [legacyDoc.id, method.name, me.id, randomUUID()])).rows[0]!;
+  const statementPath = `/finance/customer-statement?customerId=${customer.id}&start=2026-12-11&end=2026-12-11`;
+  const downloadStatement = async () => {
+    const exported = await fetch(base + statementPath, { headers: { Authorization: `Bearer ${token}` } });
+    assert.equal(exported.status, 200);
+    assert.match(exported.headers.get("content-type")!, /spreadsheetml.sheet/);
+    const workbook = new Workbook();
+    await workbook.xlsx.load(Buffer.from(await exported.arrayBuffer()));
+    const sheet = workbook.getWorksheet("客户对账单")!;
+    assert.equal(sheet.getCell("A1").value, `2026年海日-${customer.name}对账单`);
+    return sheet;
+  };
+  const pendingStatement = await downloadStatement();
+  const pendingRow = pendingStatement.getRows(4, pendingStatement.rowCount - 6)!
+    .find(row => row.getCell("G").value === "历史押金回款（待确认规格）")!;
+  assert.equal(pendingRow.getCell("N").value, 120);
+  assert.equal(pendingRow.getCell("R").result, -120);
+  assert.equal(pendingRow.getCell("I").value, null);
   const assignPath = `${legacyPath}/${legacyReceipt.id}/issue`;
   const assignment = { version: legacyReceipt.version, issueId: pair[1]!.id };
   const pending = await req<{ pendingReceipts: { id: string; options: { id: string }[] }[] }>(reportPath);
@@ -676,6 +694,49 @@ async function main() {
   const legacyAccount = (await req<Awaited<ReturnType<typeof account>>>(legacyPath)).current;
   assert.deepEqual(legacyAccount, { amount: "216.00", allocated: "120.00", outstanding: "216.00" });
   pass("历史整单回款确认不重复入账，已回款的筒管归还后不抵扣另一行");
+
+  await req(statementPath, undefined, "GET", 403, noPriceToken);
+  await req(statementPath, undefined, "GET", 403, tubeViewer);
+  await req(statementPath.replace("start=2026", "start=2025"), undefined, "GET", 400);
+  await req(statementPath.replace("end=2026-12-11", "end=2026-12-10"), undefined, "GET", 400);
+  await req(statementPath.replace(customer.id, randomUUID()), undefined, "GET", 400);
+  const sheet = await downloadStatement();
+  const totalRow = sheet.getRow(sheet.rowCount - 2);
+  const statementRows = sheet.getRows(4, totalRow.number - 4)!;
+  assert.ok(statementRows.every(row => !row.getCell("G").isMerged && !row.getCell("R").isMerged));
+  const shipmentRows = (doc: Document) => statementRows.filter(row => row.getCell("A").note === "出库单号 " + doc.number);
+  assert.equal(shipmentRows(financeSale)[0]!.getCell("G").value, "无筒管");
+  const waivedRows = shipmentRows(waived);
+  assert.deepEqual(waivedRows.map(row => row.getCell("I").value), [3, 2]);
+  assert.ok(waivedRows.every(row => row.getCell("G").text.includes("免押金")));
+  assert.equal(waivedRows[0]!.getCell("E").value, 12);
+  assert.equal(waivedRows[1]!.getCell("B").value, null);
+  assert.equal(waivedRows[1]!.getCell("F").value, null);
+  const [single] = shipmentRows(returnedForCredit);
+  assert.equal(single!.getCell("J").result, 100);
+  assert.equal(single!.getCell("L").value, 100);
+  assert.equal(single!.getCell("M").value, 0);
+  assert.equal(single!.getCell("P").result, 0);
+  const mixed = shipmentRows(legacyDoc);
+  assert.deepEqual(mixed.map(row => ["G", "H", "K", "L", "N"].map(col => row.getCell(col).value)), [
+    [tube.name, 6, 36, 216, 0], [secondTube.name + " 外径 75 mm", 8, 72, 456, 120],
+  ]);
+  assert.deepEqual(mixed.map(row => ["J", "P", "R"].map(col => row.getCell(col).result)), [
+    [432, 36, 216], [576, 0, 0],
+  ]);
+  assert.equal(mixed[1]!.getCell("S").result, 228);
+  const comboRows = shipmentRows(tubeDispatch);
+  assert.deepEqual(comboRows.map(row => [row.getCell("I").value, row.getCell("L").value, row.getCell("N").value, row.getCell("R").result]),
+    [[4, 4.5, 13.5, 0], [3, 0, 3.75, 0]]);
+  assert.deepEqual(comboRows.map(row => row.getCell("E").value), [12, 12]);
+  assert.equal(totalRow.getCell("H").value, null);
+  const totalValue = (col: string) => Number(totalRow.getCell(col).result);
+  const financeRows = await req<{data: {outstanding: string}[]}>(`/finance/shipments?customerId=${customer.id}&pageSize=500`);
+  assert.equal(totalValue("Q"), financeRows.data.reduce((sum, r) => sum + Number(r.outstanding), 0));
+  assert.equal(totalValue("P"), totalValue("I") - totalValue("K"));
+  assert.equal(totalValue("S"), totalValue("Q") + totalValue("R"));
+  assert.equal(totalValue("S"), totalValue("F") + totalValue("J") - totalValue("M") - totalValue("L"));
+  pass("客户对账单按年度和权限导出，组合出库、还管抵扣和欠款合计与台账一致");
 
   const officePath = "/office/movements";
   const officeName = `${stamp}-办公标签`;

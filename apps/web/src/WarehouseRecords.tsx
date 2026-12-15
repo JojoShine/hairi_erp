@@ -1,3 +1,4 @@
+import { CustomerStatementExport } from "./CustomerStatementExport";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { Alert, App, Button, Descriptions, Drawer, Flex, Form, Grid, Input, Select, Space } from "antd";
@@ -144,6 +145,7 @@ export function WarehouseRecords({ page }: { page: WarehousePage }) {
     <PageHeading title={page === "inbound" ? "入库登记" : "出库登记"}
       description="逐笔记录本次业务量 · 按业务日期筛选 · 原记录与更正可追溯"
       actions={<>
+        {page === "outbound" && kind === "shipment" && <CustomerStatementExport />}
         <RefreshButton onClick={result.refresh} />
         {can("warehouse:create") && can("warehouse:post") && (page === "inbound" ? <>
           <Button type="primary" onClick={() => setEditor({ kind: "production" })}>新增生产入库</Button>
