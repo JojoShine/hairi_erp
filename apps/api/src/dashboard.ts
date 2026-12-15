@@ -31,9 +31,32 @@ export class DashboardService {
       shippingValues.push(f.customerId);
       shippingWhere += ` AND d.customer_id=$${shippingValues.length}`;
     }
+    const stockCategories = [
+      ...(user.permissions.includes("raw:view") ? ["raw"] : []),
+      ...(user.permissions.includes("warehouse:view") ? ["product"] : []),
+    ];
+    // Only period flows use the start date. Stock includes earlier movements up to the cutoff.
     const inventory = await rows(
-      `SELECT l.category,COALESCE(sum(m.quantity) FILTER(WHERE m.business_date>=$1 AND m.quantity>0),0)::text incoming_quantity,COALESCE(sum(m.weight) FILTER(WHERE m.business_date>=$1 AND m.weight>0),0)::text incoming_weight,COALESCE(-sum(m.quantity) FILTER(WHERE m.business_date>=$1 AND m.quantity<0),0)::text outgoing_quantity,COALESCE(-sum(m.weight) FILTER(WHERE m.business_date>=$1 AND m.weight<0),0)::text outgoing_weight,COALESCE(sum(m.quantity),0)::text ending_quantity,COALESCE(sum(m.weight),0)::text ending_weight,count(DISTINCT l.id)::int batches FROM movements m JOIN lots l ON l.id=m.lot_id JOIN documents d ON d.id=m.document_id JOIN documents origin ON origin.id=l.origin_id ${where} GROUP BY l.category`,
-      v,
+      `WITH balances AS (
+        SELECT l.category,btrim(l.snapshot->>'name') name,btrim(COALESCE(l.snapshot->>'spec','')) spec,
+          sum(m.quantity) FILTER(WHERE m.business_date>=$1 AND m.quantity>0) incoming_quantity,
+          sum(m.weight) FILTER(WHERE m.business_date>=$1 AND m.weight>0) incoming_weight,
+          -sum(m.quantity) FILTER(WHERE m.business_date>=$1 AND m.quantity<0) outgoing_quantity,
+          -sum(m.weight) FILTER(WHERE m.business_date>=$1 AND m.weight<0) outgoing_weight,
+          sum(m.quantity) quantity,sum(m.weight) weight,count(DISTINCT l.id) batches
+        FROM movements m JOIN lots l ON l.id=m.lot_id JOIN documents d ON d.id=m.document_id
+        JOIN documents origin ON origin.id=l.origin_id ${where} GROUP BY 1,2,3
+      )
+      SELECT category,COALESCE(sum(incoming_quantity),0)::text incoming_quantity,
+        COALESCE(sum(incoming_weight),0)::text incoming_weight,
+        COALESCE(sum(outgoing_quantity),0)::text outgoing_quantity,
+        COALESCE(sum(outgoing_weight),0)::text outgoing_weight,
+        sum(quantity)::text ending_quantity,sum(weight)::text ending_weight,sum(batches)::int batches,
+        COALESCE(jsonb_agg(jsonb_build_object('name',name,'spec',spec,'quantity',quantity::text,'weight',weight::text)
+          ORDER BY weight DESC,name,spec) FILTER(WHERE category=ANY($${v.length + 1}::text[])
+          AND (quantity<>0 OR weight<>0)), '[]'::jsonb) details
+      FROM balances GROUP BY category`,
+      [...v, stockCategories],
     );
     const shipmentLines = `FROM movements m JOIN lots l ON l.id=m.lot_id
       JOIN documents d ON d.id=m.document_id JOIN documents origin ON origin.id=l.origin_id

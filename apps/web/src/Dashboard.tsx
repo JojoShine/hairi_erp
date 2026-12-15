@@ -2,7 +2,7 @@ import { lazy, Suspense, useState } from "react";
 import { Card, Flex, Progress, Spin, Table, Tooltip, Typography } from "antd";
 import {
   AccountBookOutlined,
-  CarOutlined,
+  ShopOutlined,
   ContainerOutlined,
   InboxOutlined,
   InfoCircleOutlined,
@@ -17,15 +17,18 @@ const DashboardCharts = lazy(() =>
   })),
 );
 
+interface StockItem {
+  name: string;
+  spec: string;
+  quantity: string;
+  weight: string;
+}
 interface Balance {
   category: string;
-  incoming_quantity: string;
-  incoming_weight: string;
-  outgoing_quantity: string;
-  outgoing_weight: string;
   ending_quantity: string;
   ending_weight: string;
   batches: number;
+  details: StockItem[];
 }
 interface Ranking {
   name: string;
@@ -36,19 +39,11 @@ interface Ranking {
 interface DashboardData {
   inventory: Balance[];
   shipping: {
-    orders: number;
     customers: number;
-    pending: number;
-    review: number;
-    verified: number;
-    combined: number;
-    legacy: number;
-    canceled: number;
     quantity: string;
     weight: string;
     sales?: string;
   };
-  returns: { quantity: string; weight: string; linked_quantity: string; linked_weight: string };
   products?: (Ranking & { spec: string })[];
   customers?: (Ranking & { id: string })[];
   finance?: { receivable: string; received: string; outstanding: string };
@@ -128,9 +123,37 @@ function RankingTable({
   );
 }
 
-function flow(label: string, incoming = "0", outgoing = "0", ending = "0") {
-  const change = Number(incoming) - Number(outgoing);
-  return { label, incoming, outgoing, ending, change, opening: Number(ending) - change };
+function StockTable({ raw, balance, onView }: { raw: boolean; balance?: Balance; onView: () => void }) {
+  const items = balance?.details ?? [];
+  const showQuantity = !raw || items.some(item => Number(item.quantity) !== 0);
+  return (
+    <Card
+      className="dashboard-inventory"
+      title={raw ? <><InboxOutlined />原料库存</> : <><ShopOutlined />成品库存</>}
+      extra={<Typography.Link onClick={onView}>{raw ? "原料台账" : "库存查看"}</Typography.Link>}
+    >
+      <Table<StockItem>
+        rowKey={row => JSON.stringify([row.name, row.spec])}
+        size="middle"
+        dataSource={items}
+        locale={{ emptyText: raw ? "暂无原料库存" : "暂无成品库存" }}
+        pagination={{ pageSize: 5, hideOnSinglePage: true, showSizeChanger: false, size: "small" }}
+        columns={[
+          { title: raw ? "原料名称" : "成品名称", dataIndex: "name" },
+          { title: "规格型号", dataIndex: "spec", render: (value: string) => value || "—" },
+          { title: raw ? "库存数量" : "库存件数", hidden: !showQuantity, dataIndex: "quantity", align: "right", render: num },
+          { title: "净重 kg", dataIndex: "weight", align: "right", render: num },
+        ]}
+        summary={() => items.length > 0 && balance && (
+          <Table.Summary.Row>
+            <Table.Summary.Cell index={0} colSpan={2}>合计（{items.length} 种）</Table.Summary.Cell>
+            {showQuantity && <Table.Summary.Cell index={2} align="right">{num(balance.ending_quantity)}</Table.Summary.Cell>}
+            <Table.Summary.Cell index={showQuantity ? 3 : 2} align="right">{num(balance.ending_weight)}</Table.Summary.Cell>
+          </Table.Summary.Row>
+        )}
+      />
+    </Card>
+  );
 }
 
 export function Dashboard() {
@@ -235,96 +258,8 @@ export function Dashboard() {
                 ))}
               </Card>
               <div className="dashboard-groups">
-                <Card
-                  title={
-                    <>
-                      <InboxOutlined />
-                      库存流转
-                    </>
-                  }
-                  extra={
-                    <Flex gap="middle">
-                      {can("raw:view") && link("raw-stock", "原料台账")}
-                      {can("warehouse:view") && link("stock", "成品库存")}
-                    </Flex>
-                  }
-                >
-                  <Table
-                    size="middle"
-                    pagination={false}
-                    rowKey="label"
-                    dataSource={[
-                      flow("原料 kg", raw?.incoming_weight, raw?.outgoing_weight, raw?.ending_weight),
-                      flow(
-                        "成品 kg",
-                        stock?.incoming_weight,
-                        stock?.outgoing_weight,
-                        stock?.ending_weight,
-                      ),
-                      flow(
-                        "成品件数",
-                        stock?.incoming_quantity,
-                        stock?.outgoing_quantity,
-                        stock?.ending_quantity,
-                      ),
-                    ]}
-                    columns={[
-                      { title: "类别", dataIndex: "label" },
-                      { title: "期初", dataIndex: "opening", align: "right", render: num },
-                      { title: "入库", dataIndex: "incoming", align: "right", render: num },
-                      { title: "出库", dataIndex: "outgoing", align: "right", render: num },
-                      {
-                        title: "净变化",
-                        dataIndex: "change",
-                        align: "right",
-                        render: (value: number) => (
-                          <Typography.Text
-                            type={value > 0 ? "success" : value < 0 ? "warning" : undefined}
-                          >
-                            {value > 0 ? "+" : ""}
-                            {num(value)}
-                          </Typography.Text>
-                        ),
-                      },
-                      { title: "期末", dataIndex: "ending", align: "right", render: num },
-                    ]}
-                  />
-                </Card>
-                <Card
-                  title={
-                    <>
-                      <CarOutlined />
-                      发货与退货
-                    </>
-                  }
-                  extra={can("warehouse:view") && link("outbound", "出库登记")}
-                >
-                  <div className="dashboard-stats">
-                    <Metric label="发货单数" value={num(shipping?.orders)} />
-                    <Metric label="其中组合出库" value={num(shipping?.combined)} />
-                    <Metric label="已撤销" value={num(shipping?.canceled)} />
-                    <Metric label="已核验发货" value={num(shipping?.verified)} />
-                    <Metric
-                      label="待发货"
-                      value={num(shipping?.pending)}
-                      attention={!!shipping?.pending}
-                    />
-                    <Metric
-                      label="更正后待复核"
-                      value={num(shipping?.review)}
-                      attention={!!shipping?.review}
-                    />
-                    <Metric label="旧单未记核验状态" value={num(shipping?.legacy)} />
-                    <Metric
-                      label="退货入库"
-                      value={`${num(data.returns.quantity)} 件 / ${num(data.returns.weight)} kg`}
-                    />
-                    <Metric
-                      label="销售退货"
-                      value={`${num(data.returns.linked_quantity)} 件 / ${num(data.returns.linked_weight)} kg`}
-                    />
-                  </div>
-                </Card>
+                {can("raw:view") && <StockTable raw balance={raw} onView={() => setPage("raw-stock")} />}
+                {can("warehouse:view") && <StockTable raw={false} balance={stock} onView={() => setPage("stock")} />}
                 {finance && (
                   <Card
                     title={

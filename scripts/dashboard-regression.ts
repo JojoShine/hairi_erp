@@ -42,6 +42,9 @@ interface Report {
     category: string;
     incoming_weight: string;
     outgoing_weight: string;
+    ending_weight: string;
+    ending_quantity: string;
+    details: { name: string; spec: string; weight: string; quantity: string }[];
   }[];
   shipping: { quantity: string; sales?: string; pending: number; review: number; canceled: number; combined: number };
   returns: { quantity: string; weight: string; linked_weight: string };
@@ -245,6 +248,11 @@ async function main() {
     { date: "2026-12-06", quantity: "4.000" },
     { date: "2026-12-07", quantity: "-1.000" },
   ]);
+  const stock = (data: Report, category: string) => data.inventory.find(row => row.category === category)?.details ?? [];
+  assert.equal(stock(report, "product").length, 1);
+  assert.equal(Number(stock(report, "product")[0]?.weight), 185);
+  assert.equal(Number(stock(report, "product")[0]?.quantity), 19);
+  assert.equal(Number(stock(report, "raw")[0]?.weight), 1000);
   assert.equal(Number(report.shipping.quantity), 3);
   assert.equal(report.shipping.pending, 1);
   assert.equal(report.shipping.review, 0);
@@ -309,6 +317,8 @@ async function main() {
     path("2026-12-07", `&workshopId=${workshop.id}`),
   );
   assert.equal(selected.capacity.length, 1);
+  assert.equal(Number(stock(selected, "product")[0]?.weight), 70);
+  assert.deepEqual(stock(selected, "raw"), []);
   assert.equal(
     Number(selected.trends.find((row) => row.date === "2026-12-05")?.incoming),
     100,
@@ -316,6 +326,7 @@ async function main() {
   const single = await request<Report>(
     `/dashboard?start=2026-12-06&end=2026-12-06&warehouseId=${warehouse.id}`,
   );
+  assert.equal(Number(stock(single, "product")[0]?.weight), 160);
   assert.equal(Number(single.shipping.quantity), 4);
   assert.equal(Number(single.tubes?.balance), 5);
   assert.equal(Number(single.finance?.receivable), 30);
@@ -354,6 +365,7 @@ async function main() {
   assert.equal(protectedReport.shipping.sales, undefined);
   assert.equal(protectedReport.finance, undefined);
   assert.equal(protectedReport.tubes, undefined);
+  assert.ok(protectedReport.inventory.every(row => row.details.length === 0));
   assert.equal(protectedReport.products, undefined);
   assert.equal(protectedReport.customers, undefined);
   assert.deepEqual(protectedReport.shippingTrends, report.shippingTrends);
@@ -434,7 +446,7 @@ async function main() {
     make(
       "production",
       "2026-12-08",
-      [incoming(product.id, "reversal", "5", "50")],
+      [{ ...incoming(product.id, "reversal", "5", "50"), spec: "已冲销规格" }],
       { workshopId: workshop.id },
     ),
   );
@@ -474,6 +486,26 @@ async function main() {
   assert.equal(Number(combined.finance?.outstanding), 60);
   assert.equal(Number(combined.tubes?.balance), 5);
   checks.push("Combined shipments count once for receipts and tubes and group matching product specifications");
+  for (const line of [
+    incoming(raw.id, "raw2", "1", "50.125"),
+    { ...incoming(raw.id, "raw3", "2", "12"), spec: "另一规格" },
+  ]) {
+    await post(await save(make("raw_in", "2026-12-12", [line], { customerId: supplier.id })));
+  }
+  await post(await save(make("production", "2026-12-12", [
+    { ...incoming(product.id, "different", "3", "35.6"), spec: "不同规格" },
+  ], { workshopId: workshop.id })));
+  const bySpec = await request<Report>(path("2026-12-12"));
+  assert.deepEqual(stock(bySpec, "raw").map(row => [row.spec, Number(row.weight)]),
+    [["测试规格", 1050.125], ["另一规格", 12]]);
+  assert.deepEqual(stock(bySpec, "product").map(row => [row.spec, Number(row.weight)]),
+    [["测试规格", 155], ["不同规格", 35.6]]);
+  for (const group of bySpec.inventory) {
+    assert.equal(new Set(group.details.map(row => row.name)).size, 1);
+    assert.equal(group.details.reduce((sum,row) => sum + Number(row.weight), 0), Number(group.ending_weight));
+    assert.equal(group.details.reduce((sum,row) => sum + Number(row.quantity), 0), Number(group.ending_quantity));
+  }
+  checks.push("Stock groups combine matching batches, split specifications and reconcile with period-end inventory");
   const previous = await login(2025);
   const next = await login(2027);
   const boundary = (date: string) => make("production", date,
@@ -492,6 +524,8 @@ async function main() {
     if (index !== 1) {
       assert.equal(Number(report.shipping.quantity), 0);
       assert.equal(Number(report.inventory[0]?.incoming_weight), 10);
+      assert.equal(Number(stock(report, "product")[0]?.weight), 10);
+      assert.deepEqual(stock(report, "raw"), []);
     }
   }));
   for (const path of [`/documents/${combo.id}`, `/inventory/lot/${lot.id}`,

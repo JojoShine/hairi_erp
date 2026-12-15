@@ -464,6 +464,13 @@ body {
 .dashboard .ant-table-cell {
   white-space: nowrap;
 }
+.dashboard-inventory .ant-table-cell:nth-child(-n+2) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.dashboard-inventory .ant-table-summary {
+  font-weight: var(--ant-font-weight-strong);
+}
 .dashboard-rankings .ant-table-cell:first-child {
   white-space: normal;
   overflow-wrap: anywhere;
@@ -544,6 +551,7 @@ body {
   }
 }
 @container (max-width: 24rem) {
+  .dashboard-inventory .ant-table-cell,
   .dashboard-rankings .ant-table-cell {
     white-space: normal;
     overflow-wrap: anywhere;
