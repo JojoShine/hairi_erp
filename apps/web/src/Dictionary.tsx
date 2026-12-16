@@ -68,7 +68,6 @@ const dictionaryFields = {
 
 export function Dictionary({ kind }: { kind: keyof typeof dictionaryFields }) {
   const { name: nameLabel, details } = dictionaryFields[kind];
-  const deletable = ["customer", "logistics", "workshop", "salesperson", "warehouse"].includes(kind);
   const hasSpec = details.some(([key]) => key === "spec");
   const createTitle = `新增${kind === "logistics" ? "物流公司" : labels[kind]}`;
   const [page, setPage] = useState(1);
@@ -83,8 +82,7 @@ export function Dictionary({ kind }: { kind: keyof typeof dictionaryFields }) {
     <>
       <PageHeading
         title={`${labels[kind]}档案`}
-        description={deletable ? "未引用档案可删除；已引用档案请停用，历史单据保留过账快照"
-          : "不再使用的档案可编辑并停用，停用后不再出现在新增业务的选项中"}
+        description="未引用档案可删除，已引用档案请编辑并停用"
         actions={
           <>
             <RefreshButton onClick={result.refresh} />
@@ -154,7 +152,7 @@ export function Dictionary({ kind }: { kind: keyof typeof dictionaryFields }) {
                   >
                     编辑
                   </Button>
-                  {deletable && <Popconfirm
+                  <Popconfirm
                     title={`删除${labels[kind]}「${r.name}」？`}
                     description="仅删除未被引用的档案；已引用的档案请编辑并停用。"
                     okText="删除"
@@ -171,7 +169,7 @@ export function Dictionary({ kind }: { kind: keyof typeof dictionaryFields }) {
                     <Button danger loading={busy}>
                       删除
                     </Button>
-                  </Popconfirm>}
+                  </Popconfirm>
                 </Space>
               ),
           },

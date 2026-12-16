@@ -247,7 +247,7 @@ export class FinanceService {
       if (input.paymentId && !delta.gt(0)) throw new BadRequestException("仅新增回款分配可选择已有收款");
       if (delta.gt(0) && operation?.kind !== "entry" && !input.paymentId && !input.method) throw new BadRequestException("请填写本次实际回款的结算方式");
       if (delta.gt(0) && operation?.kind !== "entry" && !input.paymentId) {
-        const [method] = await rows<{ id: string }>("SELECT id FROM masters WHERE kind='method' AND active AND name=$1", [input.method], c);
+        const [method] = await rows<{ id: string }>("SELECT id FROM masters WHERE kind='method' AND active AND name=$1 FOR KEY SHARE", [input.method], c);
         if (!method) throw new BadRequestException("请选择有效的结算方式字典项");
         const [party] = await rows<{ id: string }>("SELECT id FROM masters WHERE id=$1 AND kind='customer' AND active", [doc.customer_id], c);
         if (!party) throw new BadRequestException("出库客户已停用，不能登记新增回款");
@@ -584,7 +584,7 @@ export class FinanceService {
         paymentId = payment.id;
       } else {
         if (!input.method) throw new BadRequestException("请选择本次实际付款的结算方式");
-        const [method] = await rows<{ id: string }>("SELECT id FROM masters WHERE kind='method' AND active AND name=$1", [input.method], c);
+        const [method] = await rows<{ id: string }>("SELECT id FROM masters WHERE kind='method' AND active AND name=$1 FOR KEY SHARE", [input.method], c);
         if (!method) throw new BadRequestException("请选择有效的结算方式字典项");
         const [party] = await rows<{ id: string }>("SELECT id FROM masters WHERE id=$1 AND kind='supplier' AND active", [charge.party_id], c);
         if (!party) throw new BadRequestException("采购供应方已停用或类型无效，不能新增付款");

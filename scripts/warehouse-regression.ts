@@ -503,6 +503,7 @@ async function main() {
     req<{ id: string }>(receiptPath, depositPayment), req<{ id: string }>(receiptPath, depositPayment),
   ]);
   assert.equal(registered.id, repeated.id);
+  await req(`/dictionary/${method.id}`, undefined, "DELETE", 409);
   await req(receiptPath, { ...depositPayment, issueId: tubeDetails.issues[1]!.id }, "POST", 400);
   await req(receiptPath, { ...depositPayment, amount: "14.76", requestKey: randomUUID() }, "POST", 400);
   await req(receiptPath, { ...depositPayment, amount: "0.125", requestKey: randomUUID() }, "POST", 400);

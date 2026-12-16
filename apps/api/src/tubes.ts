@@ -345,7 +345,7 @@ export class TubesService {
         throw new BadRequestException("请选择有效发货记录，回款日期须为发货业务日期或之后");
       if (D(pending).gt(0)) throw new BadRequestException("请先确认该出库单的历史押金回款归属");
       if (D(input.amount).gt(current.outstanding)) throw new BadRequestException("本次回款超过待回押金");
-      const [method] = await rows("SELECT id FROM masters WHERE kind='method' AND active AND name=$1", [input.method], c);
+      const [method] = await rows("SELECT id FROM masters WHERE kind='method' AND active AND name=$1 FOR KEY SHARE", [input.method], c);
       if (!method) throw new BadRequestException("请选择有效的结算方式");
       const [receipt] = await rows<{ id: string }>(
         `INSERT INTO tube_deposit_receipts(document_id,original_amount,amount,business_date,method,reference,created_by,request_key,issue_id)

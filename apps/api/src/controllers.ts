@@ -227,31 +227,34 @@ export class DictionaryController {
           c,
         );
         if (!record) throw new NotFoundException("档案不存在");
-        if (
-          !["customer", "logistics", "workshop", "salesperson", "warehouse"].includes(
-            record.kind,
-          )
-        )
-          throw new BadRequestException(
-            "仅支持删除客户、物流、车间、销售员和仓库档案",
-          );
-        if (record.kind === "customer") inScope(req.user, id);
+        if (record.kind === "office")
+          throw new BadRequestException("办公物料不支持从字典中删除");
+        if (record.kind === "customer" || record.kind === "supplier") inScope(req.user, record.id);
         if (record.kind === "warehouse") inScope(req.user, null, id);
         if (record.kind === "workshop") inScope(req.user, null, null, id);
+        // Drafts store master IDs in JSON. Payments store the settlement name instead of an ID.
         const [usage] = await rows<{ used: boolean }>(
           `SELECT EXISTS (
             SELECT 1 FROM documents WHERE customer_id=$1 OR warehouse_id=$1 OR workshop_id=$1
               OR payload->>'logisticsId'=$1::text OR payload->>'salespersonId'=$1::text
-              OR payload#>>'{snapshots,logistics,id}'=$1::text
-              OR payload#>>'{snapshots,salesperson,id}'=$1::text
+              OR lower(payload->>'receiverId')=$1::text
+              OR EXISTS (SELECT 1 FROM jsonb_each(payload->'snapshots') s WHERE s.value->>'id'=$1::text)
+              OR ($2 IN ('raw','product') AND EXISTS (
+                SELECT 1 FROM jsonb_array_elements(payload->'lines') line WHERE lower(line->>'itemId')=$1::text))
+              OR ($2='raw' AND EXISTS (
+                SELECT 1 FROM jsonb_array_elements_text(payload->'rawMaterialIds') raw WHERE lower(raw.value)=$1::text))
+              OR ($2='tube' AND EXISTS (
+                SELECT 1 FROM jsonb_array_elements(payload->'tubes') tube WHERE lower(tube->>'specId')=$1::text))
             UNION ALL SELECT 1 FROM masters WHERE data->>'salespersonId'=$1::text
             UNION ALL SELECT 1 FROM users WHERE $1=ANY(customer_ids) OR $1=ANY(warehouse_ids) OR $1=ANY(workshop_ids)
-            UNION ALL SELECT 1 FROM plans WHERE workshop_id=$1
-            UNION ALL SELECT 1 FROM payments WHERE party_id=$1
-            UNION ALL SELECT 1 FROM charges WHERE party_id=$1
-            UNION ALL SELECT 1 FROM tube_issues WHERE customer_id=$1
+            UNION ALL SELECT 1 FROM plans WHERE workshop_id=$1 OR item_id=$1
+            UNION ALL SELECT 1 FROM lots WHERE item_id=$1
+            UNION ALL SELECT 1 FROM payments WHERE party_id=$1 OR ($2='method' AND method=$3)
+            UNION ALL SELECT 1 FROM tube_deposit_receipts WHERE $2='method' AND method=$3
+            UNION ALL SELECT 1 FROM charges WHERE party_id=$1 OR item_id=$1
+            UNION ALL SELECT 1 FROM tube_issues WHERE customer_id=$1 OR spec_id=$1
           ) AS used`,
-          [id],
+          [record.id, record.kind, record.name],
           c,
         );
         if (usage?.used) throw new ConflictException(referenced);

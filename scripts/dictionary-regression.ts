@@ -104,9 +104,10 @@ async function main() {
     assert.equal(updated?.active, false);
     assert.equal(updated?.code, item.code);
     assert.equal(updated?.name, name + " 已停用");
-    await request(`/dictionary/${id}`, "DELETE", undefined, 400);
+    await request(`/dictionary/${id}`, "DELETE");
+    assert.equal((await list(kind, query)).total, 0);
   }
-  checks.push("Six additional dictionary pages support automatic codes, lookup, editing and deactivation without hard deletion");
+  checks.push("Six additional dictionary pages support automatic codes, lookup, editing, deactivation and deletion");
   for (const kind of [
     "customer",
     "logistics",
@@ -148,7 +149,7 @@ async function main() {
     data: { address: "测试库区", manager: "测试库管", phone: "13800000000" },
   }, 201);
   const warehouse = (await list("warehouse", warehouseName)).data.find((item) => item.id === warehouseId);
-  const product = (await list("product")).data[0];
+  const product = await create("product", "plan-product");
   assert.ok(warehouse && product);
   assert.match(warehouse.code, /^W\d{3,}$/);
   assert.equal(warehouse.active, true);
@@ -168,7 +169,8 @@ async function main() {
     201,
   );
   await request(`/dictionary/${plannedWorkshop.id}`, "DELETE", undefined, 409);
-  checks.push("A production-plan reference alone blocks workshop deletion");
+  await request(`/dictionary/${product.id}`, "DELETE", undefined, 409);
+  checks.push("A production-plan reference alone blocks workshop and product deletion");
   const input: DocumentInput = {
     kind: "production",
     actualTime: new Date().toISOString(),
@@ -197,6 +199,33 @@ async function main() {
       },
     ],
   };
+  const supplier = await create("supplier", "raw-in");
+  const receiver = await create("receiver", "raw-in");
+  const raw = await create("raw", "raw-in");
+  const material = await create("raw", "production");
+  const draftProduct = await create("product", "draft");
+  const tube = await create("tube", "shipment");
+  const method = await create("method", "receipt");
+  await request("/documents", "POST", {
+    ...input, kind: "raw_in", customerId: supplier.id, receiverId: receiver.id,
+    lines: [{ ...input.lines[0], itemId: raw.id }], requestKey: randomUUID(),
+  }, 201);
+  await request("/documents", "POST", {
+    ...input, rawMaterialIds: [material.id], lines: [{ ...input.lines[0], itemId: draftProduct.id }], requestKey: randomUUID(),
+  }, 201);
+  await request("/documents", "POST", {
+    ...input, kind: "shipment", tubes: [{ specId: tube.id, quantity: 1, unitPrice: "2" }], requestKey: randomUUID(),
+  }, 201);
+  await request("/finance/payments", "POST", {
+    partyId: customer.id, direction: "receipt", amount: "1", method: method.name,
+    businessDate: input.businessDate, requestKey: randomUUID(),
+  }, 201);
+  for (const item of [supplier, receiver, raw, material, draftProduct, tube, method]) {
+    const blocked = await request<{ message: string }>(`/dictionary/${item.id}`, "DELETE", undefined, 409);
+    assert.match(blocked.message, /停用/);
+    assert.equal((await list(item.kind, item.code)).data[0]?.id, item.id);
+  }
+  checks.push("Draft lines, linked raw materials, suppliers, receivers, tube specs and payment methods prevent deletion");
   const document = await request<{ id: string }>(
     "/documents",
     "POST",
@@ -229,7 +258,9 @@ async function main() {
   const warehouseDeletion = await request<{ message: string }>(`/dictionary/${warehouse.id}`, "DELETE", undefined, 409);
   assert.match(warehouseDeletion.message, /停用/);
   checks.push("A warehouse created with an automatic code can be used in a document and is then protected from deletion");
-  await request(`/dictionary/${product.id}`, "DELETE", undefined, 400);
+  await request(`/dictionary/${product.id}`, "DELETE", undefined, 409);
+  const office = await create("office", "office-only");
+  await request(`/dictionary/${office.id}`, "DELETE", undefined, 400);
   await request("/dictionary/not-a-uuid", "DELETE", undefined, 400);
   await request(`/dictionary/${customer.id}`, "DELETE", undefined, 401, "");
   checks.push(
@@ -283,6 +314,7 @@ async function main() {
       session.token,
     );
     await request(`/dictionary/${scopedWarehouse.id}`, "DELETE", undefined, 403, session.token);
+    await request(`/dictionary/${supplier.id}`, "DELETE", undefined, 403, session.token);
     credentials[name] = credentialsForUser;
   }
   checks.push(

@@ -679,6 +679,7 @@ export class DocumentsService {
     for (const [id, kind] of [
       [input.logisticsId, "logistics"],
       [input.salespersonId, "salesperson"],
+      [input.receiverId, "receiver"],
     ] as const) {
       if (!id) continue;
       const linked = await rows(
@@ -687,6 +688,17 @@ export class DocumentsService {
         c,
       );
       if (!linked.length) fail(`档案不存在: ${kind}`);
+    }
+    // Drafts have no lot or tube issue foreign keys until posting.
+    if (!registerStock) {
+      const ids = new Set([
+        ...input.lines.flatMap(line => line.itemId ? [line.itemId.toLowerCase()] : []),
+        ...input.tubes.map(tube => tube.specId.toLowerCase()),
+      ]);
+      if (ids.size) {
+        const linked = await rows("SELECT id FROM masters WHERE id=ANY($1::uuid[]) ORDER BY id FOR KEY SHARE", [[...ids]], c);
+        if (linked.length !== ids.size) fail("所选物料或筒管规格不存在，请重新选择");
+      }
     }
     const fingerprint = intentFingerprint ?? createHash("sha256")
       .update(JSON.stringify(input))
