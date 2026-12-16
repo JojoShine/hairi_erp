@@ -2,11 +2,31 @@ import type { Master } from "./api";
 
 export const dictionaryKinds = [
   "customer",
+  "supplier",
+  "receiver",
   "logistics",
   "workshop",
   "salesperson",
   "warehouse",
+  "raw",
+  "product",
+  "tube",
+  "method",
 ] as const satisfies readonly Master["kind"][];
+
+export const dictionaryLabels = {
+  customer: "客户",
+  supplier: "供应单位",
+  receiver: "收货单位",
+  logistics: "物流",
+  workshop: "车间",
+  salesperson: "销售员",
+  warehouse: "仓库",
+  raw: "原料",
+  product: "货品",
+  tube: "筒管规格",
+  method: "结算方式",
+} satisfies Record<(typeof dictionaryKinds)[number], string>;
 
 export const systemSections = [
   { key: "users", label: "用户管理" },

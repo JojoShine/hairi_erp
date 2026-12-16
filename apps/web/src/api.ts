@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { create } from "zustand";
 import dayjs from "dayjs";
-import { pageFromPath, pagePath, resolvePage } from "./navigation";
+import { dictionaryLabels, pageFromPath, pagePath, resolvePage } from "./navigation";
 import { restoreTabs } from "./workspaceTabs";
 import { preferenceKey, readPreference } from "./preferences";
 import type {
@@ -145,18 +145,8 @@ export const labels: Record<string, string> = {
   office_out: "办公物料领用",
   office_return: "办公物料退回",
   reversal: "冲销单",
-  customer: "客户",
-  supplier: "供应单位",
-  logistics: "物流",
-  workshop: "车间",
-  salesperson: "销售员",
-  raw: "原料",
-  product: "货品",
-  warehouse: "仓库",
-  tube: "筒管规格",
+  ...dictionaryLabels,
   office: "办公物料",
-  method: "结算方式",
-  receiver: "收货单位",
 };
 export const can = (permission: string) =>
   useStore.getState().user?.permissions.includes(permission) ?? false;

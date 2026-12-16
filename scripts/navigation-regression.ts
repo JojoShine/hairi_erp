@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { masterKind } from "../apps/api/src/schema";
+import { pageTitle } from "../apps/web/src/workspaceTabs";
 import {
   dictionaryKinds,
+  dictionaryLabels,
   pageFromPath,
   pageParent,
   pagePath,
@@ -8,29 +11,13 @@ import {
   systemSections,
 } from "../apps/web/src/navigation";
 
-assert.deepEqual(dictionaryKinds, [
-  "customer",
-  "logistics",
-  "workshop",
-  "salesperson",
-  "warehouse",
-]);
-for (const kind of [
-  "raw",
-  "product",
-  "tube",
-  "supplier",
-  "receiver",
-  "office",
-  "method",
-])
-  assert.equal(
-    resolvePage(`dictionary/${kind}`, ["dictionary:view"]),
-    "dictionary/customer",
-  );
+// Office supplies are created directly in the stock entry form.
+assert.deepEqual([...dictionaryKinds].sort(), masterKind.options.filter(kind => kind !== "office").sort());
+assert.equal(resolvePage("dictionary/office", ["dictionary:view"]), "dictionary/customer");
 
 for (const kind of dictionaryKinds) {
   const page = `dictionary/${kind}`;
+  assert.equal(pageTitle(page), dictionaryLabels[kind]);
   assert.equal(pageFromPath(pagePath(page)), page);
   assert.equal(resolvePage(page, ["dictionary:view"]), page);
   assert.equal(pageParent(page), "dictionary");

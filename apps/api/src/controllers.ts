@@ -131,7 +131,8 @@ export class DictionaryController {
     }
     if (f.q) {
       v.push(`%${f.q}%`);
-      w += ` AND (m.name ILIKE $${v.length} OR m.code ILIKE $${v.length})`;
+      const spec = ["raw", "product", "tube"].includes(f.kind ?? "") ? ` OR m.data->>'spec' ILIKE $${v.length}` : "";
+      w += ` AND (m.name ILIKE $${v.length} OR m.code ILIKE $${v.length}${spec})`;
     }
     const [count] = await rows<{ total: string }>(
       `SELECT count(*) total FROM masters m ${w}`,

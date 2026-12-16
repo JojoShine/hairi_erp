@@ -295,13 +295,20 @@ async function checkStoreAndRendering() {
   useStore.setState({ user: { ...user, permissions: ["dictionary:view", "dictionary:create"] } });
   for (const [kind, name, createTitle, fields] of [
     ["customer", "客户名称", "新增客户", ["联系人", "联系电话", "客户地址"]],
+    ["supplier", "供应单位名称", "新增供应单位", ["联系人", "联系电话", "供应单位地址"]],
+    ["receiver", "收货单位名称", "新增收货单位", ["联系人", "联系电话", "收货地址"]],
     ["logistics", "物流公司名称", "新增物流公司", ["联系人", "联系电话", "物流公司地址"]],
     ["workshop", "车间名称", "新增车间", ["车间负责人", "负责人电话"]],
     ["salesperson", "销售员姓名", "新增销售员", ["联系方式"]],
     ["warehouse", "仓库名称", "新增仓库", ["仓库地址", "仓库负责人", "联系电话"]],
+    ["raw", "原料名称", "新增原料", ["规格型号", "品种", "等级"]],
+    ["product", "货品名称", "新增货品", ["规格型号", "品种", "等级"]],
+    ["tube", "筒管名称", "新增筒管规格", ["规格型号"]],
+    ["method", "结算方式名称", "新增结算方式", []],
   ] as const) {
     const list = renderToStaticMarkup(React.createElement(Dictionary, { kind }));
-    assert.ok(list.includes(`placeholder="搜索${name}"`));
+    const spec = fields.some(field => field === "规格型号");
+    assert.ok(list.includes(`placeholder="搜索${name}${spec ? "或规格型号" : ""}"`));
     assert.ok(list.includes(`>${createTitle}<`));
     assert.doesNotMatch(list, /新增档案|编码|规格 \/ 联系人/);
     assert.doesNotMatch(list, /本年度产能/);

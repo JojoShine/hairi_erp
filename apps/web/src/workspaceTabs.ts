@@ -4,6 +4,7 @@ import {
   resolvePage,
   systemSections,
   dictionaryKinds,
+  dictionaryLabels,
 } from "./navigation";
 
 export interface PageTab {
@@ -25,9 +26,8 @@ const titles: Record<string, string> = {
   tubes: "筒管管理",
   office: "办公物料",
 };
-const dictionaryTitles = ["客户", "物流", "车间", "销售员", "仓库"];
-dictionaryKinds.forEach((kind, index) => {
-  titles[`dictionary/${kind}`] = dictionaryTitles[index]!;
+dictionaryKinds.forEach((kind) => {
+  titles[`dictionary/${kind}`] = dictionaryLabels[kind];
 });
 systemSections.forEach(({ key, label }) => {
   titles[`system/${key}`] = label;

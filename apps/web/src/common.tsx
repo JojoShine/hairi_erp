@@ -89,7 +89,13 @@ export function MasterSelect({
       options={[
         ...(result.data?.data.filter((m) => includeInactive || m.active) ?? []),
         ...(initial && !result.data?.data.some((m) => (includeInactive || m.active) && m.id === initial.id) ? [initial] : []),
-      ].map((m) => ({ value: m.id, label: `${m.code} · ${m.name}${includeInactive && !m.active ? "（已停用）" : ""}`, disabled: !includeInactive && !m.active }))}
+      ].map((m) => {
+        const spec = m.data.spec;
+        const label = ["raw", "product", "tube"].includes(m.kind)
+          ? [m.name, spec && !m.name.includes(spec) ? spec : undefined, m.data.variety, m.data.grade].filter(Boolean).join(" · ")
+          : `${m.code} · ${m.name}`;
+        return { value: m.id, label: label + (includeInactive && !m.active ? "（已停用）" : ""), disabled: !includeInactive && !m.active };
+      })}
       notFoundContent={result.error || undefined}
       {...props}
     />

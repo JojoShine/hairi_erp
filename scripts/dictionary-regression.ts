@@ -89,6 +89,24 @@ async function main() {
   assert.equal((await list("customer", original.code)).data.find((item) => item.id === original.id)?.code, original.code);
   for (const item of automatic) await request(`/dictionary/${item.id}`, "DELETE");
   checks.push("Automatic codes continue the category sequence across concurrent creates and persist on edit");
+  for (const kind of ["raw", "product", "tube", "supplier", "receiver", "method"] as const) {
+    const name = `字典维护 ${kind} ${stamp}`;
+    const spec = ["raw", "product", "tube"].includes(kind) ? `规格-${kind}-${stamp}` : undefined;
+    const data = spec ? { spec } : {};
+    const { id } = await request<{ id: string }>("/dictionary", "POST", { kind, name, data }, 201);
+    const query = spec ?? name;
+    const item = (await list(kind, query)).data.find(m => m.id === id);
+    assert.ok(item?.active);
+    assert.match(item.code, /^[A-Z]+\d{3,}$/);
+    assert.equal(item.data.spec, spec);
+    await request(`/dictionary/${id}`, "PATCH", { kind, name: name + " 已停用", data, active: false });
+    const updated = (await list(kind, query)).data.find(m => m.id === id);
+    assert.equal(updated?.active, false);
+    assert.equal(updated?.code, item.code);
+    assert.equal(updated?.name, name + " 已停用");
+    await request(`/dictionary/${id}`, "DELETE", undefined, 400);
+  }
+  checks.push("Six additional dictionary pages support automatic codes, lookup, editing and deactivation without hard deletion");
   for (const kind of [
     "customer",
     "logistics",
@@ -215,7 +233,7 @@ async function main() {
   await request("/dictionary/not-a-uuid", "DELETE", undefined, 400);
   await request(`/dictionary/${customer.id}`, "DELETE", undefined, 401, "");
   checks.push(
-    "Historical snapshots, non-menu master types, input validation and authentication remain protected",
+    "Historical snapshots, protected master types, input validation and authentication remain protected",
   );
   const credentials: Record<string, { username: string; password: string }> =
     {};
