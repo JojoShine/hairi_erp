@@ -231,6 +231,12 @@ export interface InventorySummary {
   quantity: string;
   weight: string;
 }
+export interface ProductStockTotals {
+  products: number;
+  batches: number;
+  quantity: string;
+  weight: string;
+}
 export interface ProductMovementRecord {
   document_id: string;
   business_date: string;

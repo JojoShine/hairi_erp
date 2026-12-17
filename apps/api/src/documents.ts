@@ -18,6 +18,7 @@ import {
   Master,
   ProductBatch,
   ProductMovementRecord,
+  ProductStockTotals,
   InventorySummary,
   RawInventoryLot,
   User,
@@ -1729,7 +1730,7 @@ export class DocumentsService {
       coalesce(sum(quantity),0)::text quantity,coalesce(sum(weight),0)::text weight FROM products`, values);
     return summary!;
   }
-  async inventory(category: string, f: Filters, user: User) {
+  async inventory(category: string, f: Filters & { spec?: string; withSummary?: "1" }, user: User) {
     permit(user, `${category === "product" ? "warehouse" : category}:view`);
     const raw = category === "raw";
     const v: unknown[] = [category, f.end ?? "9999-12-31"];
@@ -1749,6 +1750,7 @@ export class DocumentsService {
         where += ` AND l.${col}=$${v.length}`;
       }
     }
+    if (f.spec) where += ` AND strpos(lower(l.snapshot->>'spec'),lower($${v.push(f.spec)}))>0`;
     if (f.q) {
       v.push(`%${f.q}%`);
       const term = `$${v.length}`;
@@ -1757,10 +1759,19 @@ export class DocumentsService {
           OR l.snapshot->>'grade' ILIKE ${term} OR origin.payload->>'orderNumber' ILIKE ${term}
           OR origin.payload#>>'{snapshots,party,name}' ILIKE ${term}` : ""})`;
     }
-    const [count] = await rows<{ total: string }>(
-      `SELECT count(*) total FROM lots l JOIN documents origin ON origin.id=l.origin_id ${where}`,
-      v,
-    );
+    const lotSource = `FROM lots l JOIN documents origin ON origin.id=l.origin_id`;
+    const [count] = await rows<{ total: string; summary?: ProductStockTotals }>(
+      f.withSummary ? `WITH balances AS (
+        SELECT l.id,btrim(l.snapshot->>'name') name,btrim(coalesce(l.snapshot->>'spec','')) spec,
+          sum(m.quantity) quantity,sum(m.weight) weight
+        ${lotSource} JOIN movements m ON m.lot_id=l.id AND m.business_date<=$2
+        ${where} GROUP BY l.id,l.snapshot
+      )
+      SELECT count(*) total,jsonb_build_object(
+        'products',count(DISTINCT (name,spec)) FILTER (WHERE quantity<>0 OR weight<>0),
+        'batches',count(*) FILTER (WHERE quantity<>0 OR weight<>0),
+        'quantity',coalesce(sum(quantity),0)::text,'weight',coalesce(sum(weight),0)::text
+      ) summary FROM balances` : `SELECT count(*) total ${lotSource} ${where}`, v);
     const activityScope = raw ? scopeSql(user, "activity", v) : "";
     v.push(f.pageSize, (f.page - 1) * f.pageSize);
     // Reversals retain the original kind in their payload and carry the opposite movement sign.
@@ -1771,7 +1782,7 @@ export class DocumentsService {
           origin.payload#>>'{snapshots,party,name}' supplier_name,origin.payload->>'orderNumber' order_number,
           COALESCE(-sum(m.weight) FILTER (WHERE activity.payload->>'kind'='raw_out'),0)::text issued_weight,
           COALESCE(sum(m.weight) FILTER (WHERE activity.payload->>'kind'='raw_return'),0)::text returned_weight` : ""}
-        FROM lots l JOIN documents origin ON origin.id=l.origin_id
+        ${lotSource}
         LEFT JOIN movements m ON m.lot_id=l.id AND m.business_date<=$2
         ${raw ? `LEFT JOIN documents activity ON activity.id=m.document_id ${activityScope}` : ""}
         ${where}
@@ -1780,7 +1791,7 @@ export class DocumentsService {
         ORDER BY l.batch ${f.sort},l.id LIMIT $${v.length - 1} OFFSET $${v.length}`,
       v,
     );
-    return { data: mask(data, user), total: Number(count?.total ?? 0) };
+    return { data: mask(data, user), total: Number(count?.total ?? 0), summary: count?.summary };
   }
   async trace(id: string, user: User) {
     const [lot] = await rows<Lot>("SELECT * FROM lots WHERE id=$1", [id]);

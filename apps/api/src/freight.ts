@@ -8,10 +8,10 @@ import { chargePaymentInput } from "./finance";
 import { requireYear } from "./lunarYear";
 import { date, uuid, type FreightRecord, type User } from "./schema";
 
-const shipmentRange = z.object({ start: date, end: date }).strict();
+const shipmentRange = z.object({ start: date, end: date, shipmentId: uuid.optional() }).strict();
 export const freightRange = shipmentRange.refine(v => v.start <= v.end, "开始日期不能晚于结束日期");
 export const freightInput = chargePaymentInput.omit({ paymentId: true }).extend({
-  ...shipmentRange.shape, method: z.string().trim().min(1).max(100), shipmentId: uuid.optional(),
+  ...shipmentRange.shape, method: z.string().trim().min(1).max(100),
 }).refine(v => v.start <= v.end, "开始日期不能晚于结束日期");
 
 function checkAccess(user: User, range: z.infer<typeof freightRange>) {
@@ -23,7 +23,8 @@ function checkAccess(user: User, range: z.infer<typeof freightRange>) {
 export async function freightHistory(owner: string, range: z.infer<typeof freightRange>, user: User) {
   checkAccess(user, range);
   const v: unknown[] = [owner, range.start, range.end];
-  const scope = scopeSql(user, "d", v);
+  let scope = scopeSql(user, "d", v);
+  if (range.shipmentId) scope += ` AND d.id=$${v.push(range.shipmentId)}`;
   // A transfer may span more than one visible date or warehouse. Only show its matching share.
   return rows<FreightRecord>(`SELECT p.id,p.business_date,u.name operator,p.method,p.reason,p.voided_at,
       sum(l.amount)::text amount,sum(l.amount)=p.amount complete,

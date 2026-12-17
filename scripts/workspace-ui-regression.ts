@@ -333,7 +333,7 @@ async function checkStoreAndRendering() {
   const report = (kind: "logistics" | "salesperson") => renderToStaticMarkup(React.createElement(ShipmentReport, { kind }));
   assert.match(report("logistics"), /物流管理[\s\S]*全部物流单位[\s\S]*物流费用合计[\s\S]*现结费用[\s\S]*到付费用[\s\S]*发货货品/);
   assert.match(report("salesperson"), /销售管理[\s\S]*全部销售员[\s\S]*销售净重[\s\S]*销售金额[\s\S]*退货冲减[\s\S]*销售净额/);
-  assert.match(report("logistics"), /单位汇总/);
+  assert.doesNotMatch(report("logistics"), /单位汇总|ant-segmented/);
   assert.doesNotMatch(report("logistics"), /已付款|待付款/);
   assert.doesNotMatch(report("salesperson"), /累计已回款|待回款/);
   assert.doesNotMatch(report("logistics") + report("salesperson"), /导出物流明细|导出销售明细/);
@@ -1562,7 +1562,9 @@ async function checkStoreAndRendering() {
   const inboundFooter = detailItems(detailGroups(ProductionDetailContent({ document: returnInbound }).props.children).at(-1));
   assert.deepEqual(inboundFooter.map((item) => [item.label, item.children]), [["入库件数", "20"], ["净重 kg", "200.125"]]);
   const inventoryHtml = renderToStaticMarkup(React.createElement(App, null, React.createElement(ProductInventory)));
-  assert.match(inventoryHtml, /批次明细[\s\S]*汇总查看/);
+  assert.doesNotMatch(inventoryHtml, /批次明细|汇总查看|ant-segmented/);
+  assert.match(inventoryHtml, /选择仓库[\s\S]*选择成品名称[\s\S]*请输入规格型号/);
+  assert.match(inventoryHtml, /成品种类[\s\S]*结存批次数[\s\S]*结存件数[\s\S]*结存净重 kg[\s\S]*内部批次/);
   assert.match(inventoryHtml, /成品批次与仓库结存汇总|结存件数|结存净重/);
   const currentStock = { ...productionTrace.lot, quantity: "5", weight: "63" };
   const availableLot = { ...currentStock, quantity: "16", weight: "400" };
@@ -1925,7 +1927,7 @@ async function checkStoreAndRendering() {
 // Inventory of every actual table: shared lists must have explicit stable column keys.
 const expected: Record<string, number[]> = {
   Dictionary: [1, 0],
-  ShipmentReport: [3, 0],
+  ShipmentReport: [2, 0],
   System: [3, 0],
   Finance: [3, 0],
   Tubes: [2, 0],
@@ -1936,7 +1938,7 @@ const expected: Record<string, number[]> = {
   RawInDetail: [0, 0],
   ProductionFields: [0, 1],
   RawMaterialDetail: [0, 0],
-  WarehouseRecords: [4, 0],
+  WarehouseRecords: [3, 0],
 };
 let total = 0;
 for (const [file, counts] of Object.entries(expected)) {

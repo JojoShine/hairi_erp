@@ -440,7 +440,9 @@ export class InventoryController {
   ) {
     return this.service.inventory(
       z.enum(["product", "raw", "office"]).parse(category),
-      filters.parse(q),
+      category === "product" ? filters.safeExtend({
+        spec: z.string().trim().max(300).optional(), withSummary: z.literal("1").optional(),
+      }).parse(q) : filters.parse(q),
       req.user,
     );
   }

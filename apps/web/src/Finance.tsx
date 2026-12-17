@@ -185,6 +185,7 @@ export function FinancePaymentPopover({ record, direction = "receipt", payments,
   record: FinancePaymentRecord | FreightAccount; direction?: "receipt" | "payment"; payments?: Payment[]; onSaved: () => void; deposit?: boolean;
 }) {
   const freight = "freight" in record;
+  const byCarrier = freight && !record.freight.shipmentId;
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLSpanElement>(null);
   const amountInput = useRef<ComponentRef<typeof PrecisionInputNumber>>(null);
@@ -249,7 +250,7 @@ export function FinancePaymentPopover({ record, direction = "receipt", payments,
         <ErrorState error={receiptRegistrationError(error)} />
         <Space><Button onClick={close} disabled={busy}>取消</Button><Button type="primary" htmlType="submit" loading={busy}>保存</Button></Space>
       </Form>
-    </div>}><Button size="small" type="link" aria-label={`登记本次${label}`}>登记{label}</Button></Popover></span>;
+    </div>}><Button size="small" type="link" aria-label={byCarrier ? "按单位登记付款" : `登记本次${label}`}>{byCarrier ? "按单位登记付款" : `登记${label}`}</Button></Popover></span>;
 }
 export function FinanceReceiptModal({ record, onSaved, onClose, deposit = false, editable = true }: {
   record: ReceiptAccount; onSaved: () => void; onClose: () => void; deposit?: boolean; editable?: boolean;

@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { parse } from "dotenv";
 import { Pool } from "pg";
 import { Workbook } from "exceljs-community";
-import type { FreightRecord, InventorySummary } from "../apps/api/src/schema";
+import type { FreightRecord, InventorySummary, ProductStockTotals } from "../apps/api/src/schema";
 import type { ShipmentSummary } from "../apps/api/src/dictionaryShipments";
 import type { Document, DocumentInput, Lot, Master, ProductBatch, ProductMovementRecord, TubeShipmentDetail } from "../apps/api/src/schema";
 
@@ -1007,6 +1007,22 @@ async function main() {
   assert.equal(Number(oneStock.quantity), 16);
   assert.equal(Number(oneStock.weight), 164);
   assert.deepEqual(await req(specUrl, undefined, "GET", 200, historyToken), oneStock);
+  const stockPath = `/inventory/product?withSummary=1&end=2026-12-11&pageSize=1&q=${encodeURIComponent(sharedName)}&spec=150D`;
+  type StockPage = { data: Lot[]; total: number; summary: ProductStockTotals };
+  const stockPage = await req<StockPage>(stockPath);
+  assert.equal(stockPage.data.length, 1);
+  assert.equal(stockPage.total, 3);
+  assert.equal(stockPage.summary.products, 1);
+  assert.equal(stockPage.summary.batches, 3);
+  assert.equal(Number(stockPage.summary.weight), 264);
+  assert.deepEqual((await req<StockPage>(stockPath + "&page=2")).summary, stockPage.summary);
+  const filteredStock = await req<StockPage>(stockPath + "&warehouseId=" + warehouse.id);
+  assert.equal(Number(filteredStock.summary.quantity), 16);
+  assert.equal(Number(filteredStock.summary.weight), 164);
+  assert.equal(filteredStock.summary.batches, 2);
+  assert.deepEqual((await req<StockPage>(stockPath, undefined, "GET", 200, historyToken)).summary, filteredStock.summary);
+  assert.equal((await req<StockPage>(stockPath + "&itemId=" + legacyB.id)).summary.batches, 1);
+  assert.equal((await req<StockPage>(stockPath.replace("150D", "999D"))).summary.products, 0);
   assert.equal((await req<InventorySummary>(summaryUrl.replace("2026-12-11", "2026-12-10"))).data.length, 0);
   pass("成品库存按名称规格跨批次汇总，仓库、名称、规格、截止日及数据权限筛选生效");
   const later = await save(make("shipment", [saleLine(historyA, "1", "8")], {
@@ -1028,6 +1044,11 @@ async function main() {
   await req(`/finance/freight/payments/${paidBill.id}/void`, {});
   pass("物流明细付款仅抵扣指定发货，拒绝到付和单笔超付，累计已付款同步单位汇总");
   const both = await req<{ id: string }>(payPath, { ...pay, end: "2026-12-12", amount: "20", requestKey: randomUUID() });
+  const billHistory = await req<FreightRecord[]>(recordPath.replace("end=2026-12-11", "end=2026-12-12") + "&shipmentId=" + later.id);
+  const share = billHistory.find(p => p.id === both.id)!;
+  assert.equal(share.amount, "7.66");
+  assert.equal(share.complete, false);
+  assert.ok(billHistory.every(p => p.shipments.includes(stamp + "-later")));
   const early = (await req<FreightRecord[]>(recordPath)).find(p => p.id === both.id)!;
   assert.equal(early.amount, "12.34");
   assert.equal(early.complete, false);

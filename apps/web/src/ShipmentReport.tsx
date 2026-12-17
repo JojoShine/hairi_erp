@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { DownloadOutlined } from "@ant-design/icons";
-import { Button, Card, Col, Drawer, Popconfirm, Row, Segmented, Space, Statistic, Tag, Tooltip } from "antd";
+import { Button, Card, Col, Drawer, Popconfirm, Row, Space, Statistic, Tag, Tooltip } from "antd";
 import type { DictionaryShipment, ShipmentSummary } from "../../api/src/dictionaryShipments";
 import type { FreightRecord } from "../../api/src/schema";
 import { can, downloadExcel, freightLabel, num, Page, query, send, useStore, yuan } from "./api";
@@ -9,14 +9,15 @@ import { DateFilter, ErrorState, MasterSelect, PageHeading, RefreshButton, useMu
 import { ConfigurableTable } from "./ConfigurableTable";
 import { RawRecordDrawer } from "./Stock";
 
+type PaymentHistoryTarget = { owner: string; name: string; shipmentId?: string };
+
 export function ShipmentReport({ kind }: { kind: "logistics" | "salesperson" }) {
   const logistics = kind === "logistics";
   const ownerLabel = logistics ? "物流单位" : "销售员";
   const priced = can("price:view");
   const receipts = !logistics && priced && can("finance:view");
   const payments = logistics && priced && can("finance:view");
-  const [grouped, setGrouped] = useState(false);
-  const [history, setHistory] = useState<ShipmentSummary>();
+  const [history, setHistory] = useState<PaymentHistoryTarget>();
   const { start, end } = useStore();
   const [ownerId, setOwner] = useState<string>();
   const [page, setPage] = useState(1);
@@ -25,8 +26,8 @@ export function ShipmentReport({ kind }: { kind: "logistics" | "salesperson" }) 
   const filters = { kind, ownerId, start, end };
   const exportName = logistics ? "物流明细" : "销售明细";
   const { busy, run } = useMutation("已生成" + exportName);
-  const result = useResource<Page<DictionaryShipment> & { summary?: ShipmentSummary; owners?: ShipmentSummary[] }>(
-    `/documents/shipment-report?${query({ ...filters, page: grouped ? 1 : page, pageSize: 15, grouped: grouped ? 1 : undefined })}`,
+  const result = useResource<Page<DictionaryShipment> & { summary?: ShipmentSummary }>(
+    `/documents/shipment-report?${query({ ...filters, page, pageSize: 15 })}`,
   );
   const report = result.error ? undefined : result.data;
   const summary = report?.summary;
@@ -47,32 +48,27 @@ export function ShipmentReport({ kind }: { kind: "logistics" | "salesperson" }) 
     ]),
   ];
   const cardsPerRow = metrics.length > 6 ? 4 : Math.min(3, metrics.length);
-  const paidColumn = {
-    key: "paid", title: "累计已付款", hidden: !payments, width: 210,
-    render: (_: unknown, row: ShipmentSummary | DictionaryShipment) => {
-      const shipment = "id" in row ? row : undefined;
-      if (shipment?.freightMethod === "collect") return "—";
+  const carrier = payments && ownerId && summary?.owner === ownerId && !result.loading
+    ? { ...summary, owner: ownerId, owner_name: report?.data[0]?.owner_name ?? "物流单位" } : undefined;
+  const register = (row: ShipmentSummary | DictionaryShipment) => {
+    if (!canMaintainReceipt() || !row.owner || row.paid == null || row.outstanding == null) return null;
+    const shipment = "id" in row ? row : undefined;
+    if (Number(row.outstanding) <= 0) {
       const missing = shipment && (!shipment.freightMethod || shipment.amount == null);
-      return <Space wrap>
-        {missing ? "—" : yuan(row.paid)}
-        {canMaintainReceipt() && row.owner && row.paid != null && row.outstanding != null && (
-          Number(row.outstanding) > 0 ?
-            <FinancePaymentPopover direction="payment" onSaved={result.refresh} record={{
-              party_id: row.owner, party_name: row.owner_name ?? "物流单位", allocated: row.paid, outstanding: row.outstanding,
-              item_name: shipment ? [shipment.business_date, shipment.customer, shipment.waybill || shipment.items].filter(Boolean).join(" · ")
-                : `出库日期 ${start} 至 ${end}`,
-              freight: { start, end, shipmentId: shipment?.id },
-            }} /> :
-            <Tooltip title={missing ? "请先在出库登记中补充运输方式和物流费用" : "暂无待付现结运费"}>
-              <Button size="small" type="link" disabled>登记付款</Button>
-            </Tooltip>
-        )}
-      </Space>;
-    },
+      return <Tooltip title={missing ? "请先在出库登记中补充运输方式和物流费用" : "暂无待付现结运费"}>
+        <Button size="small" type="link" disabled>{shipment ? "登记付款" : "按单位登记付款"}</Button>
+      </Tooltip>;
+    }
+    return <FinancePaymentPopover direction="payment" onSaved={result.refresh} record={{
+      party_id: row.owner, party_name: row.owner_name ?? "物流单位", allocated: row.paid, outstanding: row.outstanding,
+      item_name: shipment ? [shipment.business_date, shipment.customer, shipment.waybill || shipment.items].filter(Boolean).join(" · ")
+        : `出库日期 ${start} 至 ${end}`,
+      freight: { start, end, shipmentId: shipment?.id },
+    }} />;
   };
   return <>
     <PageHeading title={logistics ? "物流管理" : "销售管理"}
-      description={logistics ? grouped ? "按出库日期汇总，待付款为现结费用减已付款，到付由收货方支付" : "按出库日期统计已关联物流单位的发货，组合出库只计一次运费"
+      description={logistics ? "按出库日期统计，现结运费可逐单登记付款，也可选择物流单位后统一登记。到付由收货方支付。"
         : "按出库日期统计已关联销售员的发货，销售净额已扣除关联退货"}
       actions={<>
         {can("warehouse:export") && <Button icon={<DownloadOutlined />} loading={busy} disabled={result.loading || !report?.total}
@@ -82,11 +78,13 @@ export function ShipmentReport({ kind }: { kind: "logistics" | "salesperson" }) 
         <RefreshButton onClick={result.refresh} />
       </>} />
     <Space wrap style={{ marginBottom: 20 }}>
-      {logistics && <Segmented options={["物流明细", "单位汇总"]} value={grouped ? "单位汇总" : "物流明细"}
-        onChange={value => { setGrouped(value === "单位汇总"); setPage(1); }} />}
       <MasterSelect kind={kind} includeInactive placeholder={`全部${ownerLabel}`} style={{ width: 240 }}
         value={ownerId} onChange={id => { setOwner(id); setPage(1); }} />
       <DateFilter />
+      {carrier && <>
+        {register(carrier)}
+        <Button onClick={() => setHistory({ owner: carrier.owner, name: carrier.owner_name })}>单位付款记录</Button>
+      </>}
     </Space>
     <ErrorState error={result.error} />
     <Row gutter={[16, 16]} style={{ marginBottom: 20 }}>
@@ -101,27 +99,9 @@ export function ShipmentReport({ kind }: { kind: "logistics" | "salesperson" }) 
         </Col>
       ))}
     </Row>
-    {grouped ? <ConfigurableTable<ShipmentSummary> key="grouped" listKey="shipment-report:carriers"
-      rowKey="owner" loading={result.loading} dataSource={report?.owners} scroll={{ x: payments ? 1330 : 960 }}
-      pagination={{ current: page, pageSize: 15, onChange: setPage, showSizeChanger: false }}
-      columns={[
-        { key: "owner", title: "物流单位", dataIndex: "owner_name" },
-        { key: "count", title: "发货单数", width: 100, align: "right", dataIndex: "count", render: num },
-        { key: "weight", title: "净重 kg", width: 115, align: "right", dataIndex: "weight", render: num },
-        { key: "amount", title: "物流费用合计", hidden: !priced, width: 145, align: "right",
-          render: (_, r) => r.amount == null ? "未登记" : yuan(r.amount) },
-        { key: "prepaid", title: "现结费用", hidden: !priced, width: 125, align: "right", render: (_, r) => yuan(r.prepaid ?? 0) },
-        { key: "collect", title: "到付费用", hidden: !priced, width: 125, align: "right", render: (_, r) => yuan(r.collect ?? 0) },
-        paidColumn,
-        { key: "outstanding", title: "待付款", hidden: !payments, width: 125, align: "right", dataIndex: "outstanding", render: yuan },
-        { key: "actions", title: "操作", fixed: "right", width: payments ? 185 : 105, render: (_, row) => <Space>
-          <Button size="small" onClick={() => { setOwner(row.owner ?? undefined); setGrouped(false); setPage(1); }}>发货明细</Button>
-          {payments && <Button size="small" onClick={() => setHistory(row)}>付款记录</Button>}
-        </Space> },
-      ]} />
-    : <ConfigurableTable<DictionaryShipment> key="details" listKey={`shipment-report:${kind}`}
+    <ConfigurableTable<DictionaryShipment> listKey={`shipment-report:${kind}`}
       fallbackListKey={`dictionary:${kind}:shipments`} rowKey="id"
-      loading={result.loading} dataSource={report?.data} scroll={{ x: payments ? 1620 : receipts ? 1530 : 1290 }}
+      loading={result.loading} dataSource={report?.data} scroll={{ x: payments ? 1710 : receipts ? 1530 : 1290 }}
       pagination={{ current: page, pageSize: 15, total: report?.total, onChange: setPage, showSizeChanger: false }}
       columns={[
         { key: "owner", title: ownerLabel, dataIndex: "owner_name", width: 145 },
@@ -137,13 +117,24 @@ export function ShipmentReport({ kind }: { kind: "logistics" | "salesperson" }) 
         { key: "amount", title: logistics ? "物流费用" : "销售净额", hidden: !priced, width: 135, align: "right",
           render: (_, r) => r.amount == null ? "未登记" : yuan(r.amount) },
         { key: "received", title: "累计已回款", hidden: !receipts, width: 135, align: "right", dataIndex: "received", render: yuan },
-        paidColumn,
+        { key: "paid", title: "累计已付款", hidden: !payments, width: 210,
+          render: (_, row) => row.freightMethod === "collect" ? "—" : <Space wrap>
+            {row.freightMethod && row.amount != null ? yuan(row.paid) : "—"}
+            {register(row)}
+          </Space> },
         { key: "outstanding", title: logistics ? "待付款" : "待回款", hidden: !receipts && !payments, width: 135, align: "right",
           render: (_, r) => !logistics || (r.freightMethod === "prepaid" && r.amount != null) ? yuan(r.outstanding) : "—" },
         { key: "business_date", title: "出库日期", dataIndex: "business_date", width: 125 },
-        { key: "actions", title: "操作", fixed: "right", width: 85,
-          render: (_, row) => <Button size="small" onClick={() => setDetail(row)}>查看</Button> },
-      ]} />}
+        { key: "actions", title: "操作", fixed: "right", width: payments ? 165 : 85,
+          render: (_, row) => {
+            const { owner } = row;
+            return <Space>
+              <Button size="small" onClick={() => setDetail(row)}>查看</Button>
+              {payments && owner && row.freightMethod === "prepaid" &&
+                <Button size="small" onClick={() => setHistory({ owner, name: row.owner_name, shipmentId: row.id })}>付款记录</Button>}
+            </Space>;
+          } },
+      ]} />
     {history && <FreightHistory owner={history} start={start} end={end} onClose={() => setHistory(undefined)} onChange={result.refresh} />}
     {detail && <RawRecordDrawer key={detail.id} rootId={detail.id} rawContext={false}
       shipmentOutstanding={receipts ? detail.outstanding : undefined} onClose={() => setDetail(undefined)} />}
@@ -151,12 +142,12 @@ export function ShipmentReport({ kind }: { kind: "logistics" | "salesperson" }) 
 }
 
 function FreightHistory({ owner, start, end, onClose, onChange }: {
-  owner: ShipmentSummary; start: string; end: string; onClose: () => void; onChange: () => void;
+  owner: PaymentHistoryTarget; start: string; end: string; onClose: () => void; onChange: () => void;
 }) {
-  const result = useResource<FreightRecord[]>(`/finance/freight/${owner.owner}/payments?${query({ start, end })}`);
+  const result = useResource<FreightRecord[]>(`/finance/freight/${owner.owner}/payments?${query({ start, end, shipmentId: owner.shipmentId })}`);
   const { run, busy, error } = useMutation("已撤销付款", false);
-  return <Drawer open size="min(1100px, 100vw)" title={`${owner.owner_name} · 付款记录`} onClose={onClose}>
-    <p>仅列出 {start} 至 {end} 出库的发货所对应的付款金额。</p>
+  return <Drawer open size="min(1100px, 100vw)" title={`${owner.name} · ${owner.shipmentId ? "本单付款记录" : "单位付款记录"}`} onClose={onClose}>
+    <p>{owner.shipmentId ? "仅列出本单对应的付款金额。跨单付款请在单位付款记录中核对或撤销。" : `仅列出 ${start} 至 ${end} 出库的发货所对应的付款金额。`}</p>
     <ErrorState error={error || result.error} />
     <ConfigurableTable<FreightRecord> listKey="freight:history" rowKey="id" scroll={{ x: 960 }}
       loading={result.loading || busy} dataSource={result.data} pagination={{ pageSize: 15, showSizeChanger: false }}
