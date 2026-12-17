@@ -10,7 +10,8 @@ import {
   Table,
 } from "antd";
 import { can, Document, labels, Master, num, Page, query } from "./api";
-import { DetailFields, ErrorState, useResource } from "./common";
+import { DetailFields, ErrorState, type MasterOption, useResource } from "./common";
+import type { useQuickCreate } from "./Dictionary";
 import { businessTime, rawText } from "./RawInDetail";
 
 export function productionItemName(document: Document | undefined, index: number) {
@@ -25,7 +26,7 @@ export function ProductionNameField({ index }: { index: number }) {
   </Form.Item>;
 }
 
-export function materialLabel(master: Master | null | undefined) {
+export function materialLabel(master: MasterOption | null | undefined) {
   return master
     ? [
         master.code,
@@ -44,10 +45,12 @@ export function ProductionMaterialSelect({
   value = [],
   onChange,
   initial = [],
+  quickCreate,
 }: {
   value?: string[];
   onChange?: (ids: string[]) => void;
   initial?: (Master | null)[];
+  quickCreate?: ReturnType<typeof useQuickCreate>;
 }) {
   const [search, setSearch] = useState("");
   const [known, setKnown] = useState<Master[]>(() =>
@@ -65,14 +68,15 @@ export function ProductionMaterialSelect({
         ...new Map([...old, ...loaded].map((m) => [m.id, m])).values(),
       ]);
   }, [result.data]);
+  const created = quickCreate?.created ?? [];
   const selected = new Map(
-    [...known, ...initial.filter((m): m is Master => m !== null)].map((m) => [
+    [...created, ...known, ...initial.filter((m): m is Master => m !== null)].map((m) => [
       m.id,
       m,
     ]),
   );
   const options = new Map(
-    (result.data?.data ?? [])
+    [...(search ? [] : created), ...(result.data?.data ?? [])]
       .filter((m) => m.active)
       .map((m) => [
         m.id,
@@ -101,6 +105,10 @@ export function ProductionMaterialSelect({
         value={value}
         onChange={onChange}
         onSearch={setSearch}
+        popupRender={can("raw:view") ? quickCreate?.popup("raw", item => {
+          setSearch("");
+          onChange?.([...value, item.id]);
+        }) : undefined}
         placeholder={
           can("raw:view")
             ? "搜索原料名称或编码，可选择多种原料"

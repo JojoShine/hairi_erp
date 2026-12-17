@@ -282,7 +282,10 @@ async function checkStoreAndRendering() {
   const { Dashboard } = await import("../apps/web/src/Dashboard");
   const dashboardHtml = renderToStaticMarkup(React.createElement(Dashboard));
   assert.doesNotMatch(dashboardHtml, /货物总计/);
-  const { Dictionary } = await import("../apps/web/src/Dictionary");
+  const { Dictionary, useQuickCreate } = await import("../apps/web/src/Dictionary");
+  function QuickMenu({ kind }: { kind: "raw" | "tube" }) {
+    return useQuickCreate().popup(kind, () => {})?.(React.createElement("span", null, "已有选项")) ?? null;
+  }
   const { Modal: DictionaryModal } = await import("antd");
   function DictionaryFormBody({ kind, createTitle }: Parameters<typeof Dictionary>[0] & { createTitle: string }) {
     const dialog = React.Children.toArray(Dictionary({ kind }).props.children)
@@ -293,6 +296,8 @@ async function checkStoreAndRendering() {
   }
   const beforeDictionaryUser = useStore.getState().user;
   useStore.setState({ user: { ...user, permissions: ["dictionary:view", "dictionary:create"] } });
+  assert.match(renderToStaticMarkup(React.createElement(QuickMenu, { kind: "raw" })), /已有选项[\s\S]*新增原料/);
+  assert.match(renderToStaticMarkup(React.createElement(QuickMenu, { kind: "tube" })), /已有选项[\s\S]*新增筒管规格/);
   for (const [kind, name, createTitle, fields] of [
     ["customer", "客户名称", "新增客户", ["联系人", "联系电话", "客户地址"]],
     ["supplier", "供应单位名称", "新增供应单位", ["联系人", "联系电话", "供应单位地址"]],
@@ -318,6 +323,8 @@ async function checkStoreAndRendering() {
     assert.doesNotMatch(form, /编码/);
   }
   useStore.setState({ user: { ...user, permissions: ["dictionary:view", "warehouse:view", "price:view"] } });
+  for (const kind of ["raw", "tube"] as const)
+    assert.equal(renderToStaticMarkup(React.createElement(QuickMenu, { kind })), "");
   const carriers = renderToStaticMarkup(React.createElement(Dictionary, { kind: "logistics" }));
   assert.doesNotMatch(carriers, /物流明细|物流费用合计/);
   const agents = renderToStaticMarkup(React.createElement(Dictionary, { kind: "salesperson" }));
@@ -687,6 +694,15 @@ async function checkStoreAndRendering() {
   assert.match(selectedRawHtml, /ant-select-multiple/);
   assert.match(selectedRawHtml, /真实关联原料甲/);
   assert.match(selectedRawHtml, /原料规格甲/);
+  function NewMaterialSelection() {
+    const created = { ...rawMaster, id: "new-raw-id", code: undefined, name: "新原料乙", data: { spec: "新规格乙" } };
+    return React.createElement(ProductionMaterialSelect, {
+      initial: [rawMaster], value: [rawMaster.id, created.id], quickCreate: { ...useQuickCreate(), created: [created] },
+    });
+  }
+  const newSelection = renderToStaticMarkup(React.createElement(NewMaterialSelection));
+  assert.match(newSelection, /真实关联原料甲[\s\S]*新原料乙.*新规格乙/);
+  assert.doesNotMatch(newSelection, /new-raw-id|原料档案不可用/);
   assert.doesNotMatch(selectedRawHtml, /raw-direct-id|领料单|来源明细|用量 kg|关联领料来源/);
   const missingRawHtml = renderToStaticMarkup(React.createElement(ProductionMaterialSelect, { value: ["missing-raw-id"] }));
   assert.match(missingRawHtml, /原料档案不可用/);

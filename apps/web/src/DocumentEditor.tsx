@@ -37,6 +37,7 @@ import {
   yuan,
 } from "./api";
 import { ErrorState, MasterSelect, useMutation, useResource, businessToday, yearLimits } from "./common";
+import { useQuickCreate } from "./Dictionary";
 import { rawIssueDescription } from "./RawMaterialDetail";
 import { ProductionMaterials, ProductionMaterialSelect, productionItemName, ProductionNameField } from "./ProductionFields";
 import { RawReturnLineTable, RawReturnSource } from "./RawReturnLines";
@@ -171,6 +172,11 @@ export function DocumentEditor({
   initialLot?: Lot;
 }) {
   const [form] = Form.useForm<Values>();
+  const quickCreate = useQuickCreate();
+  const fillItem = (index: number, item: Pick<Master, "data">) => {
+    for (const key of ["spec", "variety", "grade"] as const)
+      form.setFieldValue(["lines", index, key], item.data[key]);
+  };
   const [savedId, setSavedId] = useState(existing?.id);
   const requestKey = useRef(
     existing?.payload.requestKey ?? crypto.randomUUID(),
@@ -851,27 +857,13 @@ export function DocumentEditor({
                           rules={[{ required: true }]}
                         >
                           <MasterSelect
-                            kind={category === "product" ? "product" : category}
-                            onChange={async (id) => {
-                              const r = await api<Page<Master>>(
-                                `/dictionary?kind=${category}&pageSize=500`,
-                              );
-                              const item = r.data.find((m) => m.id === id);
-                              if (item) {
-                                form.setFieldValue(
-                                  ["lines", field.name, "spec"],
-                                  item.data.spec,
-                                );
-                                form.setFieldValue(
-                                  ["lines", field.name, "variety"],
-                                  item.data.variety,
-                                );
-                                form.setFieldValue(
-                                  ["lines", field.name, "grade"],
-                                  item.data.grade,
-                                );
-                              }
-                            }}
+                            kind={category}
+                            created={quickCreate.created}
+                            onMasterSelect={item => fillItem(field.name, item)}
+                            popupRender={category === "raw" ? quickCreate.popup("raw", item => {
+                              form.setFieldValue(["lines", field.name, "itemId"], item.id);
+                              fillItem(field.name, item);
+                            }) : undefined}
                           />
                         </Form.Item>}
                       </Col>
@@ -1156,7 +1148,7 @@ export function DocumentEditor({
         {kind === "shipment" && (
           <>
             <Divider titlePlacement="start">筒管与价格</Divider>
-            <ShipmentTubeFields form={form} tubes={watchedTubes} waived={tubeDepositWaived} preserveHiddenPrices={!!existing && !can("price:view")} />
+            <ShipmentTubeFields form={form} quickCreate={quickCreate} tubes={watchedTubes} waived={tubeDepositWaived} preserveHiddenPrices={!!existing && !can("price:view")} />
             <Row gutter={20} style={{ marginTop: 16 }}>
               <Col span={12}>
                 <Form.Item name="priceFlag" label="原始报价税价标志">
@@ -1193,7 +1185,7 @@ export function DocumentEditor({
             : <>
                 <Divider titlePlacement="start">关联原料</Divider>
                 <Form.Item name="rawMaterialIds" label="原料（可多选）">
-                  <ProductionMaterialSelect initial={existing?.raw_materials} />
+                  <ProductionMaterialSelect initial={existing?.raw_materials} quickCreate={quickCreate} />
                 </Form.Item>
               </>
         )}
@@ -1267,10 +1259,12 @@ export function DocumentEditor({
           <Input.TextArea rows={2} maxLength={300} placeholder="请输入备注" />
         </Form.Item>
       </Form>
+      {quickCreate.dialog}
     </Modal>
   );
 }
-export function ShipmentTubeFields({ form, tubes, waived, preserveHiddenPrices = false }: {
+export function ShipmentTubeFields({ form, tubes, waived, quickCreate, preserveHiddenPrices = false }: {
+  quickCreate?: ReturnType<typeof useQuickCreate>;
   form: FormInstance<Values>; tubes: TubeEditorValue[]; waived: boolean; preserveHiddenPrices?: boolean;
 }) {
   const deposit = waived ? 0 : tubes.reduce((sum, tube) => sum + Number(tube.quantity ?? 0) * Number(tube.unitPrice ?? 0), 0);
@@ -1283,7 +1277,8 @@ export function ShipmentTubeFields({ form, tubes, waived, preserveHiddenPrices =
         {fields.map((field) => <Row key={field.key} gutter={16}>
           <Col xs={24} md={12}>
             <Form.Item name={[field.name, "specId"]} label="筒管规格" rules={[{ required: hasTubeInput(tubes[field.name]) }]}>
-              <MasterSelect kind="tube" />
+              <MasterSelect kind="tube" created={quickCreate?.created}
+                popupRender={quickCreate?.popup("tube", item => form.setFieldValue(["tubes", field.name, "specId"], item.id))} />
             </Form.Item>
           </Col>
           <Col xs={24} sm={8} md={4}>

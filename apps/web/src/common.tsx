@@ -69,16 +69,27 @@ export function useMutation(successMessage = "操作成功", showErrorToast = tr
   };
   return { busy, run, error, clearError: () => setError("") };
 }
+// Newly created options have an ID immediately. Codes arrive on the next dictionary load.
+export type MasterOption = Omit<Master, "code"> & { code?: string };
 export function MasterSelect({
   kind,
   initial,
+  created = [],
+  onMasterSelect,
   includeInactive = false,
   search = "",
   ...props
-}: SelectProps<string> & { kind: string; initial?: Master; includeInactive?: boolean; search?: string }) {
+}: SelectProps<string> & {
+  kind: string; initial?: Master; includeInactive?: boolean; search?: string;
+  created?: MasterOption[]; onMasterSelect?: (item: MasterOption) => void;
+}) {
   const result = useResource<Page<Master>>(
     `/dictionary?kind=${kind}&pageSize=500` + (search ? "&q=" + encodeURIComponent(search) : ""),
   );
+  const options = new Map<string, MasterOption>();
+  for (const m of result.data?.data ?? []) if (includeInactive || m.active) options.set(m.id, m);
+  if (initial && !options.has(initial.id)) options.set(initial.id, initial);
+  for (const m of created) if (m.kind === kind && !options.has(m.id)) options.set(m.id, m);
   return (
     <Select<string>
       showSearch
@@ -86,10 +97,11 @@ export function MasterSelect({
       allowClear
       placeholder={`选择${labels[kind] ?? kind}`}
       loading={result.loading}
-      options={[
-        ...(result.data?.data.filter((m) => includeInactive || m.active) ?? []),
-        ...(initial && !result.data?.data.some((m) => (includeInactive || m.active) && m.id === initial.id) ? [initial] : []),
-      ].map((m) => {
+      onSelect={id => {
+        const item = options.get(id);
+        if (item) onMasterSelect?.(item);
+      }}
+      options={[...options.values()].map((m) => {
         const spec = m.data.spec;
         const label = ["raw", "product", "tube"].includes(m.kind)
           ? [m.name, spec && !m.name.includes(spec) ? spec : undefined, m.data.variety, m.data.grade].filter(Boolean).join(" · ")

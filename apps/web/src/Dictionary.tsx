@@ -1,5 +1,6 @@
 import { ConfigurableTable } from "./ConfigurableTable";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { PlusOutlined } from "@ant-design/icons";
 import {
   Button,
   Form,
@@ -13,6 +14,7 @@ import {
 import { can, labels, Master, Page, query, send } from "./api";
 import {
   ErrorState,
+  type MasterOption,
   PageHeading,
   RefreshButton,
   useMutation,
@@ -66,7 +68,65 @@ const dictionaryFields = {
   },
 } as const;
 
-export function Dictionary({ kind }: { kind: keyof typeof dictionaryFields }) {
+type DictionaryKind = keyof typeof dictionaryFields;
+
+function DictionaryFields({ kind, editing }: { kind: DictionaryKind; editing?: Master | null }) {
+  const { name: nameLabel, details } = dictionaryFields[kind];
+  return <>
+    <Form.Item name="name" label={nameLabel} rules={[{ required: true, whitespace: true }]}>
+      <Input maxLength={kind === "product" ? 300 : 100} placeholder={`请输入${nameLabel}`} />
+    </Form.Item>
+    {details.map(([key, label]) => (
+      <Form.Item key={key} name={["data", key]} label={label}
+        rules={key === "spec" && (!editing || editing.data.spec) ? [{ required: true, whitespace: true }] : undefined}>
+        <Input maxLength={300} placeholder={`请输入${label}`} />
+      </Form.Item>
+    ))}
+    <Form.Item name={["data", "notes"]} label="备注">
+      <Input.TextArea rows={2} placeholder="请输入备注" />
+    </Form.Item>
+  </>;
+}
+
+type QuickKind = "raw" | "tube";
+type QuickTarget = { kind: QuickKind; select: (item: MasterOption) => void };
+
+export function useQuickCreate() {
+  const [target, setTarget] = useState<QuickTarget>();
+  const [created, setCreated] = useState<MasterOption[]>([]);
+  const [form] = Form.useForm<Master>();
+  const { busy, run, error, clearError } = useMutation("已新增并选用", false);
+
+  const popup = (kind: QuickKind, select: QuickTarget["select"]) => can("dictionary:create")
+    ? (menu: ReactNode) => <>
+        {menu}
+        <Button block type="link" icon={<PlusOutlined />}
+          onMouseDown={event => event.preventDefault()}
+          onClick={() => { clearError(); setTarget({ kind, select }); }}>
+          新增{labels[kind]}
+        </Button>
+      </>
+    : undefined;
+
+  const dialog = target && <Modal open title={`新增${labels[target.kind]}`} okText="保存并选用"
+    confirmLoading={busy} onCancel={() => { if (!busy) setTarget(undefined); }} onOk={() => form.submit()}>
+    <Form form={form} layout="vertical" clearOnDestroy disabled={busy} onFinish={values => run(async () => {
+      const data = { spec: values.data.spec?.trim(), variety: values.data.variety?.trim(),
+        grade: values.data.grade?.trim(), notes: values.data.notes?.trim() };
+      const input = { kind: target.kind, name: values.name.trim(), active: true, data };
+      const { id } = await send<{ id: string }>("/dictionary", input);
+      const item = { id, ...input };
+      setCreated(previous => [...previous, item]);
+      target.select(item);
+    }, () => setTarget(undefined))}>
+      <DictionaryFields kind={target.kind} />
+      <ErrorState error={error} />
+    </Form>
+  </Modal>;
+  return { popup, dialog, created };
+}
+
+export function Dictionary({ kind }: { kind: DictionaryKind }) {
   const { name: nameLabel, details } = dictionaryFields[kind];
   const hasSpec = details.some(([key]) => key === "spec");
   const createTitle = `新增${kind === "logistics" ? "物流公司" : labels[kind]}`;
@@ -203,18 +263,7 @@ export function Dictionary({ kind }: { kind: keyof typeof dictionaryFields }) {
         }
       >
         <Form form={form} layout="vertical" initialValues={{ active: true }}>
-          <Form.Item name="name" label={nameLabel} rules={[{ required: true, whitespace: true }]}>
-            <Input maxLength={kind === "product" ? 300 : 100} placeholder={`请输入${nameLabel}`} />
-          </Form.Item>
-          {details.map(([key, label]) => (
-            <Form.Item key={key} name={["data", key]} label={label}
-              rules={key === "spec" && (!editing || editing.data.spec) ? [{ required: true, whitespace: true }] : undefined}>
-              <Input maxLength={300} placeholder={`请输入${label}`} />
-            </Form.Item>
-          ))}
-          <Form.Item name={["data", "notes"]} label="备注">
-            <Input.TextArea rows={2} placeholder="请输入备注" />
-          </Form.Item>
+          <DictionaryFields kind={kind} editing={editing} />
           <Form.Item name="active" label="启用" valuePropName="checked">
             <Switch />
           </Form.Item>
