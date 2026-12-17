@@ -11,7 +11,7 @@ import { date, uuid, type FreightRecord, type User } from "./schema";
 const shipmentRange = z.object({ start: date, end: date }).strict();
 export const freightRange = shipmentRange.refine(v => v.start <= v.end, "开始日期不能晚于结束日期");
 export const freightInput = chargePaymentInput.omit({ paymentId: true }).extend({
-  ...shipmentRange.shape, method: z.string().trim().min(1).max(100),
+  ...shipmentRange.shape, method: z.string().trim().min(1).max(100), shipmentId: uuid.optional(),
 }).refine(v => v.start <= v.end, "开始日期不能晚于结束日期");
 
 function checkAccess(user: User, range: z.infer<typeof freightRange>) {
@@ -43,15 +43,18 @@ export async function payFreight(owner: string, input: z.infer<typeof freightInp
   return transaction(async c => {
     await c.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`${user.id}:${input.requestKey}`]);
     const [old] = await rows<{ id: string; matches: boolean }>(`SELECT id,(carrier_id=$3 AND business_date=$4
-      AND amount=$5 AND method=$6 AND reason=$7 AND shipment_start=$8 AND shipment_end=$9) matches
-      FROM freight_payments WHERE created_by=$1 AND request_key=$2`,
-      [user.id, input.requestKey, owner, input.businessDate, input.amount, input.method, input.reason, input.start, input.end], c);
+      AND amount=$5 AND method=$6 AND reason=$7 AND shipment_start=$8 AND shipment_end=$9
+      AND ($10::uuid IS NULL OR EXISTS (SELECT 1 FROM freight_payment_lines l
+        WHERE l.payment_id=p.id AND l.document_id=$10 AND l.amount=p.amount))) matches
+      FROM freight_payments p WHERE created_by=$1 AND request_key=$2`,
+      [user.id, input.requestKey, owner, input.businessDate, input.amount, input.method, input.reason, input.start, input.end, input.shipmentId], c);
     if (old) {
       if (!old.matches) throw new ConflictException("此付款请求已处理，请刷新后重试");
       return { id: old.id };
     }
     const v: unknown[] = [owner, input.start, input.end];
-    const scope = scopeSql(user, "d", v);
+    let scope = scopeSql(user, "d", v);
+    if (input.shipmentId) scope += ` AND d.id=$${v.push(input.shipmentId)}`;
     // Lock first, then read payments in a fresh snapshot so concurrent registrations cannot overpay.
     const bills = await rows<{ id: string; amount: string }>(`SELECT d.id,d.payload->>'freightAmount' amount
       FROM documents d WHERE d.kind='shipment' AND d.status='posted' AND ${carrierSql}=$1

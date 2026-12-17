@@ -179,7 +179,7 @@ export function ReceiptCell({ record, onSaved, paymentId = record.latest_receipt
 }
 export type FinancePaymentRecord = Pick<Charge, "id" | "document_id" | "party_id" | "business_date" | "party_name" | "item_name" | "amount" | "allocated" | "outstanding">;
 type FreightAccount = Pick<FinancePaymentRecord, "party_id" | "party_name" | "item_name" | "allocated" | "outstanding"> & {
-  freight: { start: string; end: string };
+  freight: { start: string; end: string; shipmentId?: string };
 };
 export function FinancePaymentPopover({ record, direction = "receipt", payments, onSaved, deposit = false }: {
   record: FinancePaymentRecord | FreightAccount; direction?: "receipt" | "payment"; payments?: Payment[]; onSaved: () => void; deposit?: boolean;
@@ -211,7 +211,8 @@ export function FinancePaymentPopover({ record, direction = "receipt", payments,
     }} content={<div style={{ width: 320, maxWidth: "calc(100vw - 48px)", maxHeight: "65vh", overflowY: "auto", overscrollBehavior: "contain" }}>
       <p>{record.item_name}</p>
       {deposit && <p>本行待回押金 <strong>{yuan(record.outstanding)}</strong></p>}
-      {freight && <p>待付现结运费 <strong>{yuan(record.outstanding)}</strong>，按出库日期从早到晚抵扣。</p>}
+      {freight && <p>待付现结运费 <strong>{yuan(record.outstanding)}</strong>
+        {record.freight.shipmentId ? "，仅抵扣本笔发货。" : "，按出库日期从早到晚抵扣。"}</p>}
       <ReceiptRegistrationPreview current={record.allocated} amount={amount} direction={direction} />
       <Form<ReceiptValues> form={form} layout="vertical" scrollToFirstError={{ focus: true }} initialValues={{ businessDate: businessToday()?.format("YYYY-MM-DD") }}
         onFinish={(values) => run(async () => {

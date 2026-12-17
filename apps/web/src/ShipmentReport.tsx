@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { DownloadOutlined } from "@ant-design/icons";
-import { Button, Card, Col, Drawer, Popconfirm, Row, Segmented, Space, Statistic, Tag } from "antd";
+import { Button, Card, Col, Drawer, Popconfirm, Row, Segmented, Space, Statistic, Tag, Tooltip } from "antd";
 import type { DictionaryShipment, ShipmentSummary } from "../../api/src/dictionaryShipments";
 import type { FreightRecord } from "../../api/src/schema";
 import { can, downloadExcel, freightLabel, num, Page, query, send, useStore, yuan } from "./api";
@@ -38,7 +38,7 @@ export function ShipmentReport({ kind }: { kind: "logistics" | "salesperson" }) 
       ["现结费用", yuan(summary?.prepaid ?? 0)],
       ["到付费用", yuan(summary?.collect ?? 0)],
       ["未登记运费", `${num(summary?.missing ?? 0)} 笔`],
-      ...(payments ? [["已付款", yuan(summary?.paid ?? 0)], ["待付款", yuan(summary?.outstanding ?? 0)]] : []),
+      ...(payments ? [["累计已付款", yuan(summary?.paid ?? 0)], ["待付款", yuan(summary?.outstanding ?? 0)]] : []),
     ] : [
       ["销售金额", yuan(summary?.gross ?? 0)],
       ["退货冲减", yuan(summary?.returned ?? 0)],
@@ -47,6 +47,29 @@ export function ShipmentReport({ kind }: { kind: "logistics" | "salesperson" }) 
     ]),
   ];
   const cardsPerRow = metrics.length > 6 ? 4 : Math.min(3, metrics.length);
+  const paidColumn = {
+    key: "paid", title: "累计已付款", hidden: !payments, width: 210,
+    render: (_: unknown, row: ShipmentSummary | DictionaryShipment) => {
+      const shipment = "id" in row ? row : undefined;
+      if (shipment?.freightMethod === "collect") return "—";
+      const missing = shipment && (!shipment.freightMethod || shipment.amount == null);
+      return <Space wrap>
+        {missing ? "—" : yuan(row.paid)}
+        {canMaintainReceipt() && row.owner && row.paid != null && row.outstanding != null && (
+          Number(row.outstanding) > 0 ?
+            <FinancePaymentPopover direction="payment" onSaved={result.refresh} record={{
+              party_id: row.owner, party_name: row.owner_name ?? "物流单位", allocated: row.paid, outstanding: row.outstanding,
+              item_name: shipment ? [shipment.business_date, shipment.customer, shipment.waybill || shipment.items].filter(Boolean).join(" · ")
+                : `出库日期 ${start} 至 ${end}`,
+              freight: { start, end, shipmentId: shipment?.id },
+            }} /> :
+            <Tooltip title={missing ? "请先在出库登记中补充运输方式和物流费用" : "暂无待付现结运费"}>
+              <Button size="small" type="link" disabled>登记付款</Button>
+            </Tooltip>
+        )}
+      </Space>;
+    },
+  };
   return <>
     <PageHeading title={logistics ? "物流管理" : "销售管理"}
       description={logistics ? grouped ? "按出库日期汇总，待付款为现结费用减已付款，到付由收货方支付" : "按出库日期统计已关联物流单位的发货，组合出库只计一次运费"
@@ -89,21 +112,16 @@ export function ShipmentReport({ kind }: { kind: "logistics" | "salesperson" }) 
           render: (_, r) => r.amount == null ? "未登记" : yuan(r.amount) },
         { key: "prepaid", title: "现结费用", hidden: !priced, width: 125, align: "right", render: (_, r) => yuan(r.prepaid ?? 0) },
         { key: "collect", title: "到付费用", hidden: !priced, width: 125, align: "right", render: (_, r) => yuan(r.collect ?? 0) },
-        { key: "paid", title: "已付款", hidden: !payments, width: 125, align: "right", dataIndex: "paid", render: yuan },
+        paidColumn,
         { key: "outstanding", title: "待付款", hidden: !payments, width: 125, align: "right", dataIndex: "outstanding", render: yuan },
-        { key: "actions", title: "操作", fixed: "right", width: payments ? 265 : 105, render: (_, row) => <Space>
+        { key: "actions", title: "操作", fixed: "right", width: payments ? 185 : 105, render: (_, row) => <Space>
           <Button size="small" onClick={() => { setOwner(row.owner ?? undefined); setGrouped(false); setPage(1); }}>发货明细</Button>
           {payments && <Button size="small" onClick={() => setHistory(row)}>付款记录</Button>}
-          {payments && canMaintainReceipt() && row.owner && row.paid && row.outstanding && Number(row.outstanding) > 0 &&
-            <FinancePaymentPopover direction="payment" onSaved={result.refresh} record={{
-              party_id: row.owner, party_name: row.owner_name ?? "物流单位", allocated: row.paid, outstanding: row.outstanding,
-              item_name: `出库日期 ${start} 至 ${end}`, freight: { start, end },
-            }} />}
         </Space> },
       ]} />
     : <ConfigurableTable<DictionaryShipment> key="details" listKey={`shipment-report:${kind}`}
       fallbackListKey={`dictionary:${kind}:shipments`} rowKey="id"
-      loading={result.loading} dataSource={report?.data} scroll={{ x: receipts || payments ? 1530 : 1290 }}
+      loading={result.loading} dataSource={report?.data} scroll={{ x: payments ? 1620 : receipts ? 1530 : 1290 }}
       pagination={{ current: page, pageSize: 15, total: report?.total, onChange: setPage, showSizeChanger: false }}
       columns={[
         { key: "owner", title: ownerLabel, dataIndex: "owner_name", width: 145 },
@@ -119,8 +137,7 @@ export function ShipmentReport({ kind }: { kind: "logistics" | "salesperson" }) 
         { key: "amount", title: logistics ? "物流费用" : "销售净额", hidden: !priced, width: 135, align: "right",
           render: (_, r) => r.amount == null ? "未登记" : yuan(r.amount) },
         { key: "received", title: "累计已回款", hidden: !receipts, width: 135, align: "right", dataIndex: "received", render: yuan },
-        { key: "paid", title: "已付款", hidden: !payments, width: 125, align: "right",
-          render: (_, r) => r.freightMethod === "prepaid" && r.amount != null ? yuan(r.paid) : "—" },
+        paidColumn,
         { key: "outstanding", title: logistics ? "待付款" : "待回款", hidden: !receipts && !payments, width: 135, align: "right",
           render: (_, r) => !logistics || (r.freightMethod === "prepaid" && r.amount != null) ? yuan(r.outstanding) : "—" },
         { key: "business_date", title: "出库日期", dataIndex: "business_date", width: 125 },

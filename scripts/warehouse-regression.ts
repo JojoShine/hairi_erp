@@ -778,6 +778,7 @@ async function main() {
   const recordPath = payPath + "?start=2026-12-11&end=2026-12-11";
   const pay = { start: "2026-12-11", end: "2026-12-11", businessDate: "2026-12-12", method: method.name,
     amount: "5.01", reason: stamp, requestKey: randomUUID() };
+  await req(payPath, { ...pay, shipmentId: secondFreight.id }, "POST", 400);
   await req(payPath, pay, "POST", 403, noPriceToken);
   await req(recordPath, undefined, "GET", 403, noPriceToken);
   await req(payPath, { ...pay, amount: "12.35" }, "POST", 400);
@@ -1011,6 +1012,21 @@ async function main() {
   const later = await save(make("shipment", [saleLine(historyA, "1", "8")], {
     customerId: customer.id, ...freight, freightAmount: "20", waybill: stamp + "-later", businessDate: "2026-12-12",
   }));
+  const singleBill = { ...pay, end: "2026-12-12", shipmentId: later.id, requestKey: randomUUID() };
+  const paidBill = await req<{ id: string }>(payPath, singleBill);
+  assert.deepEqual(await req(payPath, singleBill), paidBill);
+  await req(payPath, { ...singleBill, shipmentId: kgSale.id }, "POST", 409);
+  await req(payPath, { ...singleBill, requestKey: randomUUID(), amount: "15" }, "POST", 400);
+  const bills = await req<{ data: { id: string; owner: string; paid: string; outstanding: string }[] }>(
+    freightReport.replace("pageSize=1", "pageSize=15"));
+  const target = bills.data.find(row => row.id === later.id)!;
+  assert.equal(target.owner, carrier.id);
+  assert.equal(Number(target.paid), 5.01);
+  assert.equal(Number(target.outstanding), 14.99);
+  assert.equal(Number(bills.data.find(row => row.id === kgSale.id)!.paid), 0);
+  assert.equal(Number((await grouped()).summary.paid), 5.01);
+  await req(`/finance/freight/payments/${paidBill.id}/void`, {});
+  pass("物流明细付款仅抵扣指定发货，拒绝到付和单笔超付，累计已付款同步单位汇总");
   const both = await req<{ id: string }>(payPath, { ...pay, end: "2026-12-12", amount: "20", requestKey: randomUUID() });
   const early = (await req<FreightRecord[]>(recordPath)).find(p => p.id === both.id)!;
   assert.equal(early.amount, "12.34");

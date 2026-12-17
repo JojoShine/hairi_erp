@@ -345,7 +345,7 @@ async function checkStoreAndRendering() {
   assert.doesNotMatch(workshops, /本年度产能|维护日计划|入库记录|销售明细|物流明细/);
   useStore.setState({ user: { ...user, permissions: ["dictionary:view", "warehouse:view", "price:view", "finance:view"] } });
   assert.match(report("salesperson"), /累计已回款[\s\S]*待回款/);
-  assert.match(report("logistics"), /已付款[\s\S]*待付款/);
+  assert.match(report("logistics"), /累计已付款[\s\S]*待付款[\s\S]*累计已付款[\s\S]*待付款/);
   useStore.setState({ user: { ...user, permissions: ["dictionary:view", "warehouse:view"] } });
   assert.doesNotMatch(report("logistics"), /物流费用|现结费用|到付费用/);
   assert.doesNotMatch(report("salesperson"), /销售金额|退货冲减|累计已回款|待回款/);

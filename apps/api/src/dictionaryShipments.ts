@@ -21,6 +21,7 @@ export interface ShipmentSummary {
 }
 export interface DictionaryShipment {
   id: string;
+  owner?: string;
   business_date: string;
   customer: string;
   owner_name: string;
@@ -97,7 +98,7 @@ export async function dictionaryShipments(kind: Kind, ids: string[] | undefined,
       payload->>'waybill' waybill,payload->>'vehicle' vehicle,payload->>'freightMethod' "freightMethod",
       goods.items,goods.quantity,goods.weight${priced ? ",amount::text" : ""}${priced && !logistics ? ",gross::text,returned::text" : ""}
       ${receipts ? ",received::text,(amount-received)::text outstanding" : ""}
-      ${payments ? ",paid::text,(CASE WHEN payload->>'freightMethod'='prepaid' THEN coalesce(amount,0) ELSE 0 END-paid)::text outstanding" : ""}
+      ${payments ? ",t.owner,paid::text,(CASE WHEN payload->>'freightMethod'='prepaid' THEN coalesce(amount,0) ELSE 0 END-paid)::text outstanding" : ""}
     FROM (SELECT * FROM records ORDER BY business_date DESC,number DESC ${pagination}) t
     LEFT JOIN masters m ON m.id::text=t.owner AND m.kind='${kind}'
     CROSS JOIN LATERAL (
