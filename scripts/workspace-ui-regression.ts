@@ -332,7 +332,9 @@ async function checkStoreAndRendering() {
   const { ShipmentReport } = await import("../apps/web/src/ShipmentReport");
   const report = (kind: "logistics" | "salesperson") => renderToStaticMarkup(React.createElement(ShipmentReport, { kind }));
   assert.match(report("logistics"), /物流管理[\s\S]*全部物流单位[\s\S]*物流费用合计[\s\S]*现结费用[\s\S]*到付费用[\s\S]*发货货品/);
-  assert.match(report("salesperson"), /销售管理[\s\S]*全部销售员[\s\S]*销售金额[\s\S]*退货冲减[\s\S]*销售净额/);
+  assert.match(report("salesperson"), /销售管理[\s\S]*全部销售员[\s\S]*销售净重[\s\S]*销售金额[\s\S]*退货冲减[\s\S]*销售净额/);
+  assert.match(report("logistics"), /单位汇总/);
+  assert.doesNotMatch(report("logistics"), /已付款|待付款/);
   assert.doesNotMatch(report("salesperson"), /累计已回款|待回款/);
   assert.doesNotMatch(report("logistics") + report("salesperson"), /导出物流明细|导出销售明细/);
   useStore.setState({ user: { ...user, permissions: ["finance:view", "warehouse:view", "warehouse:export"] } });
@@ -343,6 +345,7 @@ async function checkStoreAndRendering() {
   assert.doesNotMatch(workshops, /本年度产能|维护日计划|入库记录|销售明细|物流明细/);
   useStore.setState({ user: { ...user, permissions: ["dictionary:view", "warehouse:view", "price:view", "finance:view"] } });
   assert.match(report("salesperson"), /累计已回款[\s\S]*待回款/);
+  assert.match(report("logistics"), /已付款[\s\S]*待付款/);
   useStore.setState({ user: { ...user, permissions: ["dictionary:view", "warehouse:view"] } });
   assert.doesNotMatch(report("logistics"), /物流费用|现结费用|到付费用/);
   assert.doesNotMatch(report("salesperson"), /销售金额|退货冲减|累计已回款|待回款/);
@@ -1559,6 +1562,7 @@ async function checkStoreAndRendering() {
   const inboundFooter = detailItems(detailGroups(ProductionDetailContent({ document: returnInbound }).props.children).at(-1));
   assert.deepEqual(inboundFooter.map((item) => [item.label, item.children]), [["入库件数", "20"], ["净重 kg", "200.125"]]);
   const inventoryHtml = renderToStaticMarkup(React.createElement(App, null, React.createElement(ProductInventory)));
+  assert.match(inventoryHtml, /批次明细[\s\S]*汇总查看/);
   assert.match(inventoryHtml, /成品批次与仓库结存汇总|结存件数|结存净重/);
   const currentStock = { ...productionTrace.lot, quantity: "5", weight: "63" };
   const availableLot = { ...currentStock, quantity: "16", weight: "400" };
@@ -1921,7 +1925,7 @@ async function checkStoreAndRendering() {
 // Inventory of every actual table: shared lists must have explicit stable column keys.
 const expected: Record<string, number[]> = {
   Dictionary: [1, 0],
-  ShipmentReport: [1, 0],
+  ShipmentReport: [3, 0],
   System: [3, 0],
   Finance: [3, 0],
   Tubes: [2, 0],
@@ -1932,7 +1936,7 @@ const expected: Record<string, number[]> = {
   RawInDetail: [0, 0],
   ProductionFields: [0, 1],
   RawMaterialDetail: [0, 0],
-  WarehouseRecords: [3, 0],
+  WarehouseRecords: [4, 0],
 };
 let total = 0;
 for (const [file, counts] of Object.entries(expected)) {

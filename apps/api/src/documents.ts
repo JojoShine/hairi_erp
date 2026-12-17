@@ -18,6 +18,7 @@ import {
   Master,
   ProductBatch,
   ProductMovementRecord,
+  InventorySummary,
   RawInventoryLot,
   User,
 } from "./schema";
@@ -185,6 +186,15 @@ export function moduleFor(kind: string) {
 }
 function fail(message: string): never {
   throw new BadRequestException(message);
+}
+async function checkFreightPayment(c: PoolClient, doc: Document,
+  next?: Pick<DocumentInput, "logisticsId" | "freightAmount" | "freightMethod">) {
+  if (doc.kind !== "shipment" || doc.payload.freightMethod !== "prepaid") return;
+  if (next && next.logisticsId === doc.payload.logisticsId && next.freightMethod === "prepaid"
+    && D(next.freightAmount ?? 0).eq(doc.payload.freightAmount ?? 0)) return;
+  if ((await rows(`SELECT 1 FROM freight_payment_lines l JOIN freight_payments p ON p.id=l.payment_id
+    WHERE l.document_id=$1 AND p.voided_at IS NULL LIMIT 1`, [doc.id], c)).length)
+    fail("该发货已有物流付款，请先在物流管理撤销对应付款，再修改运费、承运商或撤销发货");
 }
 export function mask<T>(value: T, user: User): T {
   if (user.permissions.includes("price:view")) return value;
@@ -430,6 +440,7 @@ export class DocumentsService {
     const ledgerChanged = rawLedgerFields(corrected) !== rawLedgerFields(doc.payload) ||
       corrected.lines.some((line, index) => line.lotId !== doc.payload.lines[index]?.lotId);
     if (doc.kind === "shipment") {
+      await checkFreightPayment(c, doc, corrected);
       const partyChanged = (corrected.customerId ?? null) !== doc.customer_id;
       const tubesChanged = !!corrected.tubeDepositWaived !== !!doc.payload.tubeDepositWaived ||
         corrected.tubes.length !== doc.payload.tubes.length || corrected.tubes.some((tube, index) => {
@@ -581,6 +592,7 @@ export class DocumentsService {
         return mask(doc, user);
       this.checkWarehouseRevision(doc, input.expectedRevision);
       if (doc.payload.fulfillment?.state === "verified") fail("记录已核验，请通过修改更正后重新核验");
+      await checkFreightPayment(c, doc, { logisticsId: input.logisticsId, freightAmount, freightMethod });
       const logistics = await master(c, input.logisticsId, "logistics");
       const payload: Document["payload"] = { ...doc.payload, logisticsId: input.logisticsId,
         waybill: input.waybill, vehicle: input.vehicle, freightAmount, freightMethod,
@@ -1513,6 +1525,7 @@ export class DocumentsService {
       if (doc.status !== "posted" || doc.kind === "reversal")
         fail("该单据不能冲销");
       if (businessDate < doc.payload.businessDate) fail("冲销日期不得早于原单");
+      await checkFreightPayment(c, doc);
       if (doc.kind === "shipment" && (await rows(
         "SELECT 1 FROM tube_deposit_receipts WHERE document_id=$1 AND amount>0 LIMIT 1", [id], c,
       )).length) fail("该发货已有筒管押金回款，请先核对回款记录再撤销");
@@ -1689,6 +1702,32 @@ export class DocumentsService {
         LIMIT $${values.length + 1} OFFSET $${values.length + 2}`, [...values, f.pageSize, (f.page - 1) * f.pageSize], c);
       return { data, total: Number(count?.total ?? 0) };
     });
+  }
+  async productSummary(f: { warehouseId?: string; end: string; name?: string; spec?: string }, user: User) {
+    permit(user, "warehouse:view");
+    const values: unknown[] = [f.end];
+    let scope = scopeSql(user, "l", values, { warehouse: "warehouse_id" })
+      + scopeSql(user, "origin", values, { customer: "customer_id", workshop: "workshop_id" });
+    if (f.warehouseId) scope += ` AND l.warehouse_id=$${values.push(f.warehouseId)}`;
+    for (const key of ["name", "spec"] as const) {
+      if (f[key]) scope += ` AND strpos(lower(l.snapshot->>'${key}'),lower($${values.push(f[key])}))>0`;
+    }
+    const [summary] = await rows<InventorySummary>(`WITH balances AS (
+      SELECT l.id,btrim(l.snapshot->>'name') name,btrim(coalesce(l.snapshot->>'spec','')) spec,
+        w.name warehouse,sum(m.quantity) quantity,sum(m.weight) weight
+      FROM lots l JOIN movements m ON m.lot_id=l.id JOIN documents origin ON origin.id=l.origin_id
+      JOIN masters w ON w.id=l.warehouse_id
+      WHERE l.category='product' AND m.business_date<=$1 ${scope}
+      GROUP BY l.id,l.snapshot,w.name HAVING sum(m.quantity)<>0 OR sum(m.weight)<>0
+    ), products AS (
+      SELECT name,spec,string_agg(DISTINCT warehouse,'、' ORDER BY warehouse) warehouses,
+        count(*) batches,sum(quantity) quantity,sum(weight) weight
+      FROM balances GROUP BY name,spec
+    )
+    SELECT coalesce(jsonb_agg(jsonb_build_object('name',name,'spec',spec,'warehouses',warehouses,
+      'batches',batches,'quantity',quantity::text,'weight',weight::text) ORDER BY name,spec),'[]') data,
+      coalesce(sum(quantity),0)::text quantity,coalesce(sum(weight),0)::text weight FROM products`, values);
+    return summary!;
   }
   async inventory(category: string, f: Filters, user: User) {
     permit(user, `${category === "product" ? "warehouse" : category}:view`);

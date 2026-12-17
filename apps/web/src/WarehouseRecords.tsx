@@ -1,10 +1,10 @@
 import { CustomerStatementExport } from "./CustomerStatementExport";
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { Alert, App, Button, Descriptions, Drawer, Flex, Form, Grid, Input, Select, Space } from "antd";
+import { Alert, App, Button, Descriptions, Drawer, Flex, Form, Grid, Input, Segmented, Select, Space } from "antd";
 import { DeleteOutlined, EditOutlined, ExportOutlined, EyeOutlined, RollbackOutlined, SendOutlined } from "@ant-design/icons";
 import type { TableColumnsType } from "antd";
-import type { ProductMovementRecord } from "../../api/src/schema";
+import type { InventorySummary, ProductMovementRecord } from "../../api/src/schema";
 import { api, can, freightLabel, Document, DocumentInput, labels, Lot, Master, num, Page, query, send, useStore, yuan } from "./api";
 import { DateFilter, ErrorState, MasterSelect, PageHeading, RefreshButton, useMutation, useResource } from "./common";
 import { ConfigurableTable } from "./ConfigurableTable";
@@ -236,42 +236,73 @@ export async function currentOutboundLot(id: string) {
 }
 export function ProductInventory() {
   const { end } = useStore();
+  const [summary, setSummary] = useState(false);
+  const [summaryForm] = Form.useForm<{ name: string; spec: string }>();
+  const [terms, setTerms] = useState({ name: "", spec: "" });
   const [warehouseId, setWarehouse] = useState<string>();
   const [itemId, setItem] = useState<string>();
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [history, setHistory] = useState<{ lot: Lot; direction: WarehousePage }>();
   const [editor, setEditor] = useState<Editor>();
-  const result = useResource<Page<Lot>>(`/inventory/product?${query({ end, warehouseId, itemId, q: search, page, pageSize: 15 })}`);
+  const result = useResource<Page<Lot>>(summary ? null : `/inventory/product?${query({ end, warehouseId, itemId, q: search, page, pageSize: 15 })}`);
+  const totals = useResource<InventorySummary>(summary ? `/inventory/product/summary?${query({ end, warehouseId, ...terms })}` : null);
+  const active = summary ? totals : result;
   const warehouses = useResource<Page<Master>>("/dictionary?kind=warehouse&pageSize=500");
   const { busy, run, error } = useMutation();
   return <>
-    <PageHeading title="库存查看" description="成品批次与仓库结存汇总 · 截止日余额由流水计算 · 出库按当前真实库存校验"
+    <PageHeading title="库存查看" description={summary ? `截至 ${end}，按成品名称和规格型号汇总有结存的批次` : "成品批次与仓库结存汇总 · 截止日余额由流水计算 · 出库按当前真实库存校验"}
       actions={<>
         <DateFilter />
-        <RefreshButton onClick={result.refresh} />
+        <RefreshButton onClick={active.refresh} />
         {can("warehouse:create") && can("warehouse:post") && <Button disabled={busy}
           onClick={() => setEditor({ kind: "shipment", combination: true })}>出库登记</Button>}
       </>} />
     <Space wrap style={{ marginBottom: 20 }}>
+      <Segmented options={["批次明细", "汇总查看"]} value={summary ? "汇总查看" : "批次明细"}
+        onChange={value => { setSummary(value === "汇总查看"); setPage(1); }} />
       <Select allowClear showSearch optionFilterProp="label" value={warehouseId} placeholder="选择仓库" style={{ width: 220 }} loading={warehouses.loading}
-        options={warehouses.data?.data.filter((warehouse) => warehouse.active).map((warehouse) => ({ value: warehouse.id, label: warehouse.name }))}
+        options={warehouses.data?.data.map((warehouse) => ({ value: warehouse.id, label: warehouse.name + (warehouse.active ? "" : "（已停用）") }))}
         onChange={(value) => { setWarehouse(value); setPage(1); }} />
-      <MasterSelect kind="product" value={itemId} style={{ width: 220 }} onChange={(value) => { setItem(value); setPage(1); }} />
-      <Input.Search allowClear placeholder="批次、名称、规格" onSearch={(value) => { setSearch(value); setPage(1); }} />
+      {summary ? <Form form={summaryForm} layout="inline" initialValues={{ name: "", spec: "" }} onFinish={values => { setTerms(values); setPage(1); }}>
+        <Form.Item name="name"><Input allowClear maxLength={300} placeholder="请输入成品名称" /></Form.Item>
+        <Form.Item name="spec"><Input allowClear maxLength={300} placeholder="请输入规格型号" /></Form.Item>
+        <Form.Item><Button htmlType="submit" type="primary">查询</Button></Form.Item>
+        <Form.Item><Button onClick={() => { summaryForm.resetFields(); setWarehouse(undefined); setTerms({ name: "", spec: "" }); setPage(1); }}>重置</Button></Form.Item>
+      </Form> : <>
+        <MasterSelect kind="product" value={itemId} style={{ width: 220 }} onChange={(value) => { setItem(value); setPage(1); }} />
+        <Input.Search allowClear defaultValue={search} placeholder="批次、名称、规格" onSearch={(value) => { setSearch(value); setPage(1); }} />
+      </>}
     </Space>
-    <ErrorState error={error || result.error || warehouses.error} />
-    <ConfigurableTable<Lot> listKey="inventory:product" rowKey="id" loading={result.loading || busy} dataSource={result.data?.data} scroll={{ x: 1200 }}
+    <ErrorState error={error || active.error || warehouses.error} />
+    {summary ? <ConfigurableTable<InventorySummary["data"][number]> key="summary" listKey="inventory:product:summary"
+      rowKey={row => JSON.stringify([row.name, row.spec])} loading={totals.loading} scroll={{ x: 900 }}
+      dataSource={totals.error ? [] : totals.data?.data}
+      columns={[
+        { key: "name", title: "成品名称", dataIndex: "name" },
+        { key: "spec", title: "规格型号", dataIndex: "spec", render: value => value || "—" },
+        { key: "warehouse", title: "仓库", dataIndex: "warehouses" },
+        { key: "batches", title: "结存批次数", dataIndex: "batches", align: "right", render: num },
+        { key: "quantity", title: "结存件数", dataIndex: "quantity", align: "right", render: num },
+        { key: "weight", title: "结存净重 kg", dataIndex: "weight", align: "right", render: num },
+      ]}
+      footer={() => totals.data && !totals.error && <Flex justify="end" gap="large" wrap>
+        <strong>合计 {num(totals.data.data.length)} 种成品</strong>
+        <strong>{num(totals.data.quantity)} 件</strong>
+        <strong>{num(totals.data.weight)} kg</strong>
+      </Flex>}
+      pagination={{ current: page, pageSize: 15, onChange: setPage, showSizeChanger: false }} />
+    : <ConfigurableTable<Lot> key="batches" listKey="inventory:product" rowKey="id" loading={result.loading || busy} dataSource={result.data?.data} scroll={{ x: 1200 }}
       columns={productInventoryColumns((lot, direction) => setHistory({ lot, direction }), (lot) => run(async () => {
         const initialLot = await currentOutboundLot(lot.id);
         setEditor({ kind: "shipment", initialLot, combination: false });
       }), warehouses.data?.data)}
-      pagination={{ current: page, pageSize: 15, total: result.data?.total, onChange: setPage }} />
+      pagination={{ current: page, pageSize: 15, total: result.data?.total, onChange: setPage }} />}
     {history && <ProductHistory key={`${history.lot.id}:${history.direction}`} {...history}
       warehouseId={warehouseId} onClose={() => setHistory(undefined)} />}
     {editor && <DocumentEditor {...editor} onClose={() => setEditor(undefined)} onSaved={() => {
       setEditor(undefined);
-      result.refresh();
+      active.refresh();
     }} />}
   </>;
 }

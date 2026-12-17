@@ -222,6 +222,15 @@ export interface ProductBatch extends Lot {
   outboundCount: number;
   pendingCount: number;
 }
+export interface FreightRecord {
+  id: string; business_date: string; operator: string; method: string; reason: string;
+  amount: string; shipments: string; voided_at: string | null; complete: boolean;
+}
+export interface InventorySummary {
+  data: { name: string; spec: string; warehouses: string; batches: number; quantity: string; weight: string }[];
+  quantity: string;
+  weight: string;
+}
 export interface ProductMovementRecord {
   document_id: string;
   business_date: string;

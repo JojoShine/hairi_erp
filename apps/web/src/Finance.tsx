@@ -178,9 +178,13 @@ export function ReceiptCell({ record, onSaved, paymentId = record.latest_receipt
   </Space>;
 }
 export type FinancePaymentRecord = Pick<Charge, "id" | "document_id" | "party_id" | "business_date" | "party_name" | "item_name" | "amount" | "allocated" | "outstanding">;
+type FreightAccount = Pick<FinancePaymentRecord, "party_id" | "party_name" | "item_name" | "allocated" | "outstanding"> & {
+  freight: { start: string; end: string };
+};
 export function FinancePaymentPopover({ record, direction = "receipt", payments, onSaved, deposit = false }: {
-  record: FinancePaymentRecord; direction?: "receipt" | "payment"; payments?: Payment[]; onSaved: () => void; deposit?: boolean;
+  record: FinancePaymentRecord | FreightAccount; direction?: "receipt" | "payment"; payments?: Payment[]; onSaved: () => void; deposit?: boolean;
 }) {
+  const freight = "freight" in record;
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLSpanElement>(null);
   const amountInput = useRef<ComponentRef<typeof PrecisionInputNumber>>(null);
@@ -207,20 +211,25 @@ export function FinancePaymentPopover({ record, direction = "receipt", payments,
     }} content={<div style={{ width: 320, maxWidth: "calc(100vw - 48px)", maxHeight: "65vh", overflowY: "auto", overscrollBehavior: "contain" }}>
       <p>{record.item_name}</p>
       {deposit && <p>本行待回押金 <strong>{yuan(record.outstanding)}</strong></p>}
+      {freight && <p>待付现结运费 <strong>{yuan(record.outstanding)}</strong>，按出库日期从早到晚抵扣。</p>}
       <ReceiptRegistrationPreview current={record.allocated} amount={amount} direction={direction} />
       <Form<ReceiptValues> form={form} layout="vertical" scrollToFirstError={{ focus: true }} initialValues={{ businessDate: businessToday()?.format("YYYY-MM-DD") }}
         onFinish={(values) => run(async () => {
           try {
-            const path = direction === "receipt" ? receiptsPath(record.document_id, deposit) : `/finance/charges/${record.id}/payments`;
-            await send(path, { ...values, issueId: deposit ? record.id : undefined, reason: values.reason ?? "", paymentId: direction === "payment" ? values.paymentId : undefined, method: existing ? undefined : values.method, requestKey });
+            if (freight) {
+              await send(`/finance/freight/${record.party_id}/payments`, { ...values, ...record.freight, requestKey });
+            } else {
+              const path = direction === "receipt" ? receiptsPath(record.document_id, deposit) : `/finance/charges/${record.id}/payments`;
+              await send(path, { ...values, issueId: deposit ? record.id : undefined, reason: values.reason ?? "", paymentId: direction === "payment" ? values.paymentId : undefined, method: existing ? undefined : values.method, requestKey });
+            }
           } catch (error: unknown) { throw new Error(receiptRegistrationError(error)); }
         }, () => { close(); onSaved(); })}>
         <Form.Item name="amount" label={`本次${label}金额 元`} extra="金额最多两位小数" rules={[{ required: true },
-          { validator: (_, value) => deposit && Number(value) > Number(record.outstanding)
-            ? Promise.reject(new Error(`不能超过本行待回押金 ${yuan(record.outstanding)}`)) : Promise.resolve() }]}>
+          { validator: (_, value) => (deposit || freight) && Number(value) > Number(record.outstanding)
+            ? Promise.reject(new Error(`不能超过${freight ? "待付运费" : "本行待回押金"} ${yuan(record.outstanding)}`)) : Promise.resolve() }]}>
           <PrecisionInputNumber<string> ref={amountInput} stringMode min="0.01" step="0.01" precision={2} placeholder={`请输入本次${label}金额`} />
         </Form.Item>
-        {direction === "payment" && <Form.Item name="paymentId" label="付款来源"><Select allowClear placeholder="登记本次实际付款"
+        {direction === "payment" && !freight && <Form.Item name="paymentId" label="付款来源"><Select allowClear placeholder="登记本次实际付款"
           options={payments?.filter((p) => p.party_id === record.party_id && p.direction === direction && Number(p.unallocated) > 0)
             .map((p) => ({ value: p.id, label: `${p.business_date} · ${p.method} · 未分配 ${yuan(p.unallocated)}` }))}
           onChange={(id: string | undefined) => { const p = payments?.find((entry) => entry.id === id); form.setFieldsValue({ businessDate: p?.business_date ?? businessToday()?.format("YYYY-MM-DD"), method: undefined }); }} /></Form.Item>}

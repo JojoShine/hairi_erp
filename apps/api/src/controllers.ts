@@ -47,6 +47,7 @@ import { customerStatement, statementInput } from "./customerStatement";
 import { DashboardService } from "./dashboard";
 import { attachmentInput, AttachmentsService } from "./attachments";
 import { dictionaryShipments } from "./dictionaryShipments";
+import { freightHistory, freightInput, freightRange, payFreight, voidFreight } from "./freight";
 import { shipmentExport, shipmentExportInput, shipmentReportFields } from "./shipmentExport";
 import { lockDictionaryCodes, nextDictionaryCode } from "./dictionaryCodes";
 import { officeMovementInput, officeReturnsFilter, OfficeService } from "./office";
@@ -251,6 +252,7 @@ export class DictionaryController {
             UNION ALL SELECT 1 FROM lots WHERE item_id=$1
             UNION ALL SELECT 1 FROM payments WHERE party_id=$1 OR ($2='method' AND method=$3)
             UNION ALL SELECT 1 FROM tube_deposit_receipts WHERE $2='method' AND method=$3
+            UNION ALL SELECT 1 FROM freight_payments WHERE carrier_id=$1 OR ($2='method' AND method=$3)
             UNION ALL SELECT 1 FROM charges WHERE party_id=$1 OR item_id=$1
             UNION ALL SELECT 1 FROM tube_issues WHERE customer_id=$1 OR spec_id=$1
           ) AS used`,
@@ -311,9 +313,9 @@ export class DocumentsController {
     return this.service.rawReturnSources(filters.parse(query), req.user);
   }
   @Get("shipment-report") async shipmentReport(@Query() query: unknown, @Req() req: AuthRequest) {
-    const f = filters.safeExtend(shipmentReportFields).parse(query);
-    const { summaries, data } = await dictionaryShipments(f.kind, f.ownerId ? [f.ownerId] : undefined, req.user, f);
-    return { data, total: summaries[0]?.count ?? 0, summary: summaries[0] };
+    const f = filters.safeExtend({ ...shipmentReportFields, grouped: z.literal("1").optional() }).parse(query);
+    const { summaries, data, owners } = await dictionaryShipments(f.kind, f.ownerId ? [f.ownerId] : undefined, req.user, f);
+    return { data: data ?? [], owners, total: summaries[0]?.count ?? 0, summary: summaries[0] };
   }
   @Get("shipment-report/export")
   @Header("Cache-Control", "private, no-store")
@@ -417,6 +419,12 @@ export class InventoryController {
   @Get("product/batches") productBatches(@Query() q: unknown, @Req() req: AuthRequest) {
     return this.service.productBatches(filters.parse(q), req.user);
   }
+  @Get("product/summary") productSummary(@Query() q: unknown, @Req() req: AuthRequest) {
+    const term = z.string().trim().max(300).optional();
+    return this.service.productSummary(z.object({
+      warehouseId: uuid.optional(), end: date, name: term, spec: term,
+    }).strict().parse(q), req.user);
+  }
   @Get("lot/:id/records") batchRecords(@Param("id") id: string, @Req() req: AuthRequest) {
     return this.service.batchRecords(uuid.parse(id), req.user);
   }
@@ -448,6 +456,15 @@ export class FinanceController {
   ) {}
   @Get() report(@Query() q: unknown, @Req() req: AuthRequest) {
     return this.service.report(filters.parse(q), req.user);
+  }
+  @Get("freight/:owner/payments") freight(@Param("owner") owner: string, @Query() q: unknown, @Req() req: AuthRequest) {
+    return freightHistory(uuid.parse(owner), freightRange.parse(q), req.user);
+  }
+  @Post("freight/:owner/payments") payFreight(@Param("owner") owner: string, @Body() body: unknown, @Req() req: AuthRequest) {
+    return payFreight(uuid.parse(owner), freightInput.parse(body), req.user);
+  }
+  @Post("freight/payments/:id/void") cancelFreight(@Param("id") id: string, @Req() req: AuthRequest) {
+    return voidFreight(uuid.parse(id), req.user);
   }
   @Get("customer-statement")
   @Header("Cache-Control", "private, no-store")

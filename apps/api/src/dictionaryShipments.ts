@@ -3,8 +3,11 @@ import { rows } from "./db";
 import type { DocumentInput, Filters, User } from "./schema";
 
 type Kind = "logistics" | "salesperson";
+export const carrierSql = "coalesce(d.payload->>'logisticsId',d.payload#>>'{snapshots,logistics,id}')";
 export interface ShipmentSummary {
   owner: string | null;
+  owner_name?: string;
+  paid?: string;
   count: number;
   weight: string;
   gross?: string;
@@ -27,6 +30,7 @@ export interface DictionaryShipment {
   waybill?: string;
   vehicle?: string;
   freightMethod?: DocumentInput["freightMethod"];
+  paid?: string;
   amount?: string | null;
   gross?: string;
   returned?: string;
@@ -35,17 +39,18 @@ export interface DictionaryShipment {
 }
 
 export async function dictionaryShipments(kind: Kind, ids: string[] | undefined, user: User,
-  page?: Pick<Filters, "page" | "pageSize" | "start" | "end"> | { all: true; start: string; end: string }) {
+  page?: (Pick<Filters, "page" | "pageSize" | "start" | "end"> & { grouped?: "1" }) | { all: true; start: string; end: string }) {
   if (!user.permissions.includes("finance:view")) permit(user, "dictionary:view");
   permit(user, "warehouse:view");
   const priced = user.permissions.includes("price:view");
   const logistics = kind === "logistics";
   const exporting = page && "all" in page;
+  const grouped = logistics && page && "grouped" in page && page.grouped === "1";
+  const payments = logistics && priced && user.permissions.includes("finance:view") && !exporting;
   if (exporting) permit(user, "warehouse:export");
   const receipts = !logistics && priced && user.permissions.includes("finance:view")
     && (!exporting || user.permissions.includes("finance:export"));
-  const field = logistics ? "logisticsId" : "salespersonId";
-  const owner = `coalesce(d.payload->>'${field}',d.payload#>>'{snapshots,${kind},id}')`;
+  const owner = logistics ? carrierSql : "coalesce(d.payload->>'salespersonId',d.payload#>>'{snapshots,salesperson,id}')";
   const values: unknown[] = [];
   let scope = scopeSql(user, "d", values);
   if (ids) { values.push(ids); scope += ` AND ${owner}=ANY($${values.length}::text[])`; }
@@ -62,21 +67,28 @@ export async function dictionaryShipments(kind: Kind, ids: string[] | undefined,
       (s.payload->>'total')::numeric + coalesce(r.returned,0) amount, coalesce(r.returned,0) returned`}
       ${receipts ? `,coalesce((SELECT sum(a.amount) FROM charges c JOIN allocations a ON a.charge_id=c.id
         WHERE c.document_id=s.id AND c.direction='receivable' AND a.revoked_at IS NULL),0) received` : ""}
+      ${payments ? `,coalesce((SELECT sum(l.amount) FROM freight_payment_lines l JOIN freight_payments p ON p.id=l.payment_id
+        WHERE l.document_id=s.id AND p.voided_at IS NULL),0) paid` : ""}
     FROM shipments s ${priced && !logistics ? `LEFT JOIN (
       SELECT payload->>'sourceId' source,sum((payload->>'total')::numeric) returned
       FROM documents WHERE kind='shipment_return' AND status='posted' GROUP BY 1
     ) r ON r.source=s.id::text` : ""}
   )`;
   const summaries = await rows<ShipmentSummary>(`${shipments}
-    SELECT ${ids ? "owner" : "NULL::text owner"},count(*)::int count,
+    SELECT ${ids || grouped ? "owner" : "NULL::text owner"},count(*)::int count,
+      ${grouped ? "coalesce((SELECT name FROM masters WHERE id::text=owner),max(payload#>>'{snapshots,logistics,name}')) owner_name," : ""}
       sum((SELECT sum((line->>'weight')::numeric) FROM jsonb_array_elements(payload->'lines') line))::text weight
       ${priced ? ",sum(amount)::text amount" : ""}
       ${priced && !logistics ? ",sum(gross)::text gross,sum(returned)::text returned" : ""}
       ${receipts ? ",sum(received)::text received,sum(amount-received)::text outstanding" : ""}
+      ${payments ? `,sum(paid)::text paid,
+        (coalesce(sum(amount) FILTER(WHERE payload->>'freightMethod'='prepaid'),0)-sum(paid))::text outstanding` : ""}
       ${priced && logistics ? `,sum(amount) FILTER(WHERE payload->>'freightMethod'='prepaid')::text prepaid,
         sum(amount) FILTER(WHERE payload->>'freightMethod'='collect')::text collect,
         count(*) FILTER(WHERE amount IS NULL)::int missing` : ""}
-    FROM records ${ids ? "GROUP BY owner" : ""} HAVING count(*)>0`, values);
+    FROM records ${grouped ? "GROUP BY GROUPING SETS ((),(owner))" : ids ? "GROUP BY owner" : ""} HAVING count(*)>0
+    ${grouped ? "ORDER BY GROUPING(owner) DESC,owner_name,owner" : ""}`, values);
+  if (grouped) return { summaries: summaries.slice(0, 1), owners: summaries.slice(1) };
   if (!page) return { summaries };
   const pagination = exporting ? "" : `LIMIT $${values.push(page.pageSize)} OFFSET $${values.push((page.page - 1) * page.pageSize)}`;
   const data = await rows<DictionaryShipment>(`${shipments}
@@ -85,6 +97,7 @@ export async function dictionaryShipments(kind: Kind, ids: string[] | undefined,
       payload->>'waybill' waybill,payload->>'vehicle' vehicle,payload->>'freightMethod' "freightMethod",
       goods.items,goods.quantity,goods.weight${priced ? ",amount::text" : ""}${priced && !logistics ? ",gross::text,returned::text" : ""}
       ${receipts ? ",received::text,(amount-received)::text outstanding" : ""}
+      ${payments ? ",paid::text,(CASE WHEN payload->>'freightMethod'='prepaid' THEN coalesce(amount,0) ELSE 0 END-paid)::text outstanding" : ""}
     FROM (SELECT * FROM records ORDER BY business_date DESC,number DESC ${pagination}) t
     LEFT JOIN masters m ON m.id::text=t.owner AND m.kind='${kind}'
     CROSS JOIN LATERAL (
