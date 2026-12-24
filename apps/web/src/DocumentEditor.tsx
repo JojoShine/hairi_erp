@@ -68,7 +68,7 @@ interface EditorLine {
   batch?: string;
   spec?: string;
   variety?: string;
-  lotNumber?: string;
+  lotNumber?: string | number | null;
   grade?: string;
   gross?: string | number;
   tare?: string | number;
@@ -378,6 +378,7 @@ export function DocumentEditor({
             : {}),
           quantity: String(l.quantity ?? 0),
           weight: String(l.weight ?? 0),
+          lotNumber: l.lotNumber == null || String(l.lotNumber).trim() === "" ? undefined : String(l.lotNumber).trim(),
           priceUnit:
             kind === "shipment" ? existing?.payload.lines[i]?.priceUnit ?? "kg" :
             kind === "raw_in" && !can("price:edit")
@@ -832,7 +833,7 @@ export function DocumentEditor({
           </Row>
         )}
         {incoming ? (
-          <Form.List name="lines">
+          <Form.List name="lines" initialValue={[{}]}>
             {(fields, { add, remove }) => (
               <>
                 {fields.map((field) => (
@@ -888,17 +889,43 @@ export function DocumentEditor({
                     </Row>
                     {category !== "office" && (
                       <Row gutter={16}>
-                        {(["variety", "lotNumber", "grade"] as const).map(
-                          (k, i) => (
-                            <Col span={8} key={k}>
-                              <Form.Item
-                                name={[field.name, k]}
-                                label={["品种", "外部批号", "等级"][i]}
-                              >
-                                <Input placeholder={`请输入${["品种", "外部批号", "等级"][i]}`} />
+                        {category === "product" ? (
+                          <>
+                            <Col span={8}>
+                              <Form.Item name={[field.name, "variety"]} label="品种">
+                                <Input placeholder="请输入品种" />
                               </Form.Item>
                             </Col>
-                          ),
+                            <Col span={8}>
+                              <Form.Item name={[field.name, "grade"]} label="等级">
+                                <Input placeholder="请输入等级" />
+                              </Form.Item>
+                            </Col>
+                            <Col span={8}>
+                              <Form.Item name={[field.name, "lotNumber"]} label="每件筒管数量">
+                                <PrecisionInputNumber<string>
+                                  stringMode
+                                  min="0"
+                                  precision={0}
+                                  style={{ width: "100%" }}
+                                  placeholder="请输入每件筒管数量"
+                                />
+                              </Form.Item>
+                            </Col>
+                          </>
+                        ) : (
+                          (["variety", "lotNumber", "grade"] as const).map(
+                            (k, i) => (
+                              <Col span={8} key={k}>
+                                <Form.Item
+                                  name={[field.name, k]}
+                                  label={["品种", "外部批号", "等级"][i]}
+                                >
+                                  <Input placeholder={`请输入${["品种", "外部批号", "等级"][i]}`} />
+                                </Form.Item>
+                              </Col>
+                            ),
+                          )
                         )}
                       </Row>
                     )}

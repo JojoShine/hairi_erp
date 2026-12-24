@@ -59,6 +59,7 @@ export function pagePath(page: string) {
 export function pageParent(page: string) {
   if (page.startsWith("dictionary/")) return "dictionary";
   if (page.startsWith("system/")) return "system";
+  if (page === "logistics" || page === "logistics-payments") return "logistics-menu";
   const module = pageModules[page];
   return ["raw", "warehouse"].includes(module ?? "")
     ? module
@@ -70,8 +71,15 @@ export function canViewShipmentReports(permissions: readonly string[]) {
     (permissions.includes("dictionary:view") || permissions.includes("finance:view"));
 }
 
+export function canViewFreightPayments(permissions: readonly string[]) {
+  return permissions.includes("warehouse:view") &&
+    permissions.includes("finance:view") &&
+    permissions.includes("price:view");
+}
+
 export function resolvePage(page: string, permissions: readonly string[]) {
   if ((page === "logistics" || page === "sales") && canViewShipmentReports(permissions)) return page;
+  if (page === "logistics-payments" && canViewFreightPayments(permissions)) return page;
   const normalized =
     page === "dictionary"
       ? "dictionary/customer"

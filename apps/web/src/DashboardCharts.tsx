@@ -45,6 +45,7 @@ export function DashboardCharts({
   const [category, setCategory] = useState("raw");
   const container = useRef<HTMLDivElement>(null);
   const colors = [token.colorPrimary, "#7a8bc7"];
+  const flowColors = ["#16a34a", "#dc2626"];
   const dayCount = dayjs(end).diff(dayjs(start), "day") + 1;
   // Bound zero-filling for unusually long ranges; never truncate real aggregates.
   const sparse = dayCount > 3660;
@@ -159,8 +160,9 @@ export function DashboardCharts({
               xField="date"
               yField="value"
               colorField="series"
+              style={{ lineWidth: 2 }}
               scale={{
-                color: { domain: ["入库", "出库"], range: colors },
+                color: { domain: ["入库", "出库"], range: flowColors },
                 y: { zero: true },
               }}
               point={dates.length <= 31 ? { sizeField: 3 } : false}

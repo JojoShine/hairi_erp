@@ -260,7 +260,7 @@ export function productionColumns(
 ): TableColumnsType<Document> {
   const fields = [
     ...rawOutColumns(onView, () => {}),
-    ...([ ["variety", "品种"], ["lotNumber", "外部批号"], ["grade", "等级"],
+    ...([ ["variety", "品种"], ["grade", "等级"], ["lotNumber", "每件筒管数量"],
       ["gross", "毛重 kg"], ["tare", "皮重 kg"] ] as const).map(([key, title]) => ({
         key, title, width: 140,
         render: (_: unknown, record: Document) => rawLines(record, (line) => line[key]),
@@ -272,7 +272,7 @@ export function productionColumns(
     actualTime: "实际入库时间", item: "成品名称", quantity: "入库件数", weight: "净重 kg",
   };
   return [
-    ...["business_date", "actualTime", "item", "spec", "batch", "variety", "lotNumber", "grade",
+    ...["business_date", "actualTime", "item", "spec", "batch", "variety", "grade", "lotNumber",
       "workshop", "warehouse", "gross", "tare", "quantity", "weight", "operator", "notes"].flatMap((key) => {
       const column = fields.find((field) => field.key === key);
       return column ? [{ ...column, title: titles[key] ?? column.title }] : [];

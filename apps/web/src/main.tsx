@@ -44,6 +44,7 @@ import { api, appHref, appPath, labels, send, User, useStore } from "./api";
 import { useResource } from "./common";
 import type { LunarYear } from "../../api/src/schema";
 import {
+  canViewFreightPayments,
   canViewShipmentReports,
   dictionaryKinds,
   pageFromPath,
@@ -55,7 +56,7 @@ import {
 import { Dashboard } from "./Dashboard";
 import { Inventory, StockDocuments } from "./Stock";
 import { Finance } from "./Finance";
-import { ShipmentReport } from "./ShipmentReport";
+import { LogisticsPayments, ShipmentReport } from "./ShipmentReport";
 import { Tubes } from "./Tubes";
 import { Office } from "./Office";
 import { Dictionary } from "./Dictionary";
@@ -86,11 +87,11 @@ function Login() {
       <Space orientation="vertical" size={24} className="login-panel">
         <div className="login-brand">
           <span className="brand-mark">
-            <img src={hairiLogo} alt="" width={2172} height={724} />
+            <img src={hairiLogo} alt="" width={512} height={512} />
           </span>
           <div>
             <Typography.Title level={2} className="login-brand-name">
-              海日化工
+              海日化纤
             </Typography.Title>
             <Typography.Text type="secondary">
               企业资源管理 ERP
@@ -258,7 +259,17 @@ function Shell() {
       ? { key: "finance", icon: <WalletOutlined />, label: "财务管理" }
       : null,
     ...(canViewShipmentReports(user.permissions) ? [
-      { key: "logistics", icon: <CarOutlined />, label: "物流管理" },
+      {
+        key: "logistics-menu",
+        icon: <CarOutlined />,
+        label: "物流管理",
+        children: [
+          { key: "logistics", label: "物流明细" },
+          ...(canViewFreightPayments(user.permissions)
+            ? [{ key: "logistics-payments", label: "付款管理" }]
+            : []),
+        ],
+      },
       { key: "sales", icon: <RiseOutlined />, label: "销售管理" },
     ] : []),
     has("tubes")
@@ -314,14 +325,14 @@ function Shell() {
           <span className="brand-mark">
             <img
               src={hairiLogo}
-              alt={collapsed ? "海日化工" : ""}
-              width={2172}
-              height={724}
+              alt={collapsed ? "海日化纤" : ""}
+              width={512}
+              height={512}
             />
           </span>
           {!collapsed && (
             <span className="brand-name" style={{ color: sidebarPalette.text }}>
-              海日化工
+              海日化纤
             </span>
           )}
         </div>
@@ -394,6 +405,8 @@ function Shell() {
             <Dashboard />
           ) : displayPage === "finance" ? (
             <Finance />
+          ) : displayPage === "logistics-payments" ? (
+            <LogisticsPayments />
           ) : displayPage === "logistics" || displayPage === "sales" ? (
             <ShipmentReport key={displayPage} kind={displayPage === "logistics" ? "logistics" : "salesperson"} />
           ) : displayPage === "tubes" ? (

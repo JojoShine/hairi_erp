@@ -9,6 +9,7 @@ export interface ShipmentSummary {
   owner_name?: string;
   paid?: string;
   count: number;
+  quantity?: string;
   weight: string;
   gross?: string;
   returned?: string;
@@ -78,6 +79,7 @@ export async function dictionaryShipments(kind: Kind, ids: string[] | undefined,
   const summaries = await rows<ShipmentSummary>(`${shipments}
     SELECT ${ids || grouped ? "owner" : "NULL::text owner"},count(*)::int count,
       ${grouped ? "coalesce((SELECT name FROM masters WHERE id::text=owner),max(payload#>>'{snapshots,logistics,name}')) owner_name," : ""}
+      coalesce(sum((SELECT sum((line->>'quantity')::numeric) FROM jsonb_array_elements(payload->'lines') line)),0)::text quantity,
       sum((SELECT sum((line->>'weight')::numeric) FROM jsonb_array_elements(payload->'lines') line))::text weight
       ${priced ? ",sum(amount)::text amount" : ""}
       ${priced && !logistics ? ",sum(gross)::text gross,sum(returned)::text returned" : ""}

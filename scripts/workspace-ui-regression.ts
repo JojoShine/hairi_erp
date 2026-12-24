@@ -146,7 +146,7 @@ const permissions = [
 const stock = allowedTab("/stock?q=abc#balance", permissions)!,
   raw = allowedTab("/raw-in?status=draft", permissions)!;
 assert.equal(allowedTab("/finance", permissions), null);
-for (const [page, name] of [["logistics", "物流管理"], ["sales", "销售管理"]] as const) {
+for (const [page, name] of [["logistics", "物流明细"], ["sales", "销售管理"]] as const) {
   assert.equal(pageTitle(page), name);
   assert.equal(allowedTab("/" + page, ["dictionary:view", "warehouse:view"])?.page, page);
   assert.equal(allowedTab("/" + page, ["finance:view", "warehouse:view"])?.page, page);
@@ -154,6 +154,10 @@ for (const [page, name] of [["logistics", "物流管理"], ["sales", "销售管�
   assert.equal(allowedTab("/" + page, ["dictionary:view"]), null);
   assert.equal(allowedTab("/" + page, ["warehouse:view"]), null);
 }
+assert.equal(pageTitle("logistics-payments"), "付款管理");
+assert.equal(allowedTab("/logistics-payments", ["warehouse:view", "finance:view", "price:view"])?.page, "logistics-payments");
+assert.equal(allowedTab("/logistics-payments", ["warehouse:view", "finance:view"]), null);
+assert.equal(allowedTab("/logistics-payments", ["warehouse:view", "dictionary:view", "price:view"]), null);
 assert.equal(pageTitle("dictionary/warehouse"), "仓库");
 assert.equal(allowedTab("/dictionary/warehouse", ["dictionary:view"])?.page, "dictionary/warehouse");
 assert.equal(allowedTab("/dictionary/warehouse", ["warehouse:view"]), null);
@@ -329,12 +333,12 @@ async function checkStoreAndRendering() {
   assert.doesNotMatch(carriers, /物流明细|物流费用合计/);
   const agents = renderToStaticMarkup(React.createElement(Dictionary, { kind: "salesperson" }));
   assert.doesNotMatch(agents, /销售明细|销售净额合计/);
-  const { ShipmentReport } = await import("../apps/web/src/ShipmentReport");
+  const { LogisticsPayments, ShipmentReport } = await import("../apps/web/src/ShipmentReport");
   const report = (kind: "logistics" | "salesperson") => renderToStaticMarkup(React.createElement(ShipmentReport, { kind }));
-  assert.match(report("logistics"), /物流管理[\s\S]*全部物流单位[\s\S]*物流费用合计[\s\S]*现结费用[\s\S]*到付费用[\s\S]*发货货品/);
+  assert.match(report("logistics"), /物流明细[\s\S]*全部物流单位[\s\S]*物流费用合计[\s\S]*现结费用[\s\S]*到付费用[\s\S]*发货货品/);
   assert.match(report("salesperson"), /销售管理[\s\S]*全部销售员[\s\S]*销售净重[\s\S]*销售金额[\s\S]*退货冲减[\s\S]*销售净额/);
   assert.doesNotMatch(report("logistics"), /单位汇总|ant-segmented/);
-  assert.doesNotMatch(report("logistics"), /已付款|待付款/);
+  assert.doesNotMatch(report("logistics"), /已付款|待付款|登记付款|付款记录/);
   assert.doesNotMatch(report("salesperson"), /累计已回款|待回款/);
   assert.doesNotMatch(report("logistics") + report("salesperson"), /导出物流明细|导出销售明细/);
   useStore.setState({ user: { ...user, permissions: ["finance:view", "warehouse:view", "warehouse:export"] } });
@@ -345,7 +349,10 @@ async function checkStoreAndRendering() {
   assert.doesNotMatch(workshops, /本年度产能|维护日计划|入库记录|销售明细|物流明细/);
   useStore.setState({ user: { ...user, permissions: ["dictionary:view", "warehouse:view", "price:view", "finance:view"] } });
   assert.match(report("salesperson"), /累计已回款[\s\S]*待回款/);
-  assert.match(report("logistics"), /累计已付款[\s\S]*待付款[\s\S]*累计已付款[\s\S]*待付款/);
+  assert.doesNotMatch(report("logistics"), /累计已付款|待付款|登记付款|付款记录/);
+  const freightPaymentsHtml = renderToStaticMarkup(React.createElement(LogisticsPayments));
+  assert.match(freightPaymentsHtml, /付款管理[\s\S]*全部物流公司[\s\S]*总计物流费用[\s\S]*累计已支付物流费用[\s\S]*待支付物流费用/);
+  assert.match(freightPaymentsHtml, /公司名称[\s\S]*已发件数[\s\S]*已发净重 kg[\s\S]*总计物流费用[\s\S]*累计已支付物流费用[\s\S]*待支付物流费用/);
   useStore.setState({ user: { ...user, permissions: ["dictionary:view", "warehouse:view"] } });
   assert.doesNotMatch(report("logistics"), /物流费用|现结费用|到付费用/);
   assert.doesNotMatch(report("salesperson"), /销售金额|退货冲减|累计已回款|待回款/);
@@ -1499,6 +1506,8 @@ async function checkStoreAndRendering() {
   const warehouseUser = { ...user, permissions: ["warehouse:view", "warehouse:create", "warehouse:edit", "warehouse:post", "warehouse:reverse", "price:view", "price:edit"] };
   useStore.setState({ user: warehouseUser }); useStore.getInitialState().user = warehouseUser;
   const inboundColumns = warehouseRecordColumns("inbound", () => "入库操作");
+  assert.ok(inboundColumns.findIndex((column) => column.key === "grade") < inboundColumns.findIndex((column) => column.key === "lotNumber"));
+  assert.equal(inboundColumns.find((column) => column.key === "lotNumber")?.title, "每件筒管数量");
   const outboundColumns = warehouseRecordColumns("outbound", () => "出库操作");
   for (const columns of [inboundColumns, outboundColumns]) {
     assert.ok(columns.findIndex((column) => column.key === "item") < columns.findIndex((column) => column.key === "actualTime"));
@@ -1547,6 +1556,8 @@ async function checkStoreAndRendering() {
   }
   const returnInboundForm = renderToStaticMarkup(React.createElement(App, null, React.createElement(ReturnInboundForm)));
   assert.match(returnInboundForm, /关联发货单（可选）[\s\S]*带入发货明细/);
+  assert.match(returnInboundForm, /品种[\s\S]*等级[\s\S]*每件筒管数量/);
+  assert.doesNotMatch(returnInboundForm, /外部批号/);
   const returnInbound: Document = { ...combinedShipment, kind: "return_in", payload: {
     ...combinedShipment.payload, kind: "return_in", returnShipmentId: shipmentRecord.id,
   } };
@@ -1556,6 +1567,8 @@ async function checkStoreAndRendering() {
   }));
   assert.match(returnInboundDetail, /查看关联发货单/);
   assert.match(returnInboundDetail, /ant-descriptions-bordered[\s\S]*单据类型[\s\S]*退货入库/);
+  assert.match(returnInboundDetail, /等级[\s\S]*每件筒管数量/);
+  assert.doesNotMatch(returnInboundDetail, /外部批号/);
   assert.doesNotMatch(returnInboundDetail, /关联原料|销售货款|采购参考金额/);
   assert.match(returnInboundDetail, /入库明细 1[\s\S]*入库明细 2/);
   assert.doesNotMatch(returnInboundDetail, /ant-table-wrapper|overflow-x:auto/);
@@ -1927,7 +1940,7 @@ async function checkStoreAndRendering() {
 // Inventory of every actual table: shared lists must have explicit stable column keys.
 const expected: Record<string, number[]> = {
   Dictionary: [1, 0],
-  ShipmentReport: [2, 0],
+  ShipmentReport: [3, 0],
   System: [3, 0],
   Finance: [3, 0],
   Tubes: [2, 0],

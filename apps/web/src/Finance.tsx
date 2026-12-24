@@ -250,7 +250,7 @@ export function FinancePaymentPopover({ record, direction = "receipt", payments,
         <ErrorState error={receiptRegistrationError(error)} />
         <Space><Button onClick={close} disabled={busy}>取消</Button><Button type="primary" htmlType="submit" loading={busy}>保存</Button></Space>
       </Form>
-    </div>}><Button size="small" type="link" aria-label={byCarrier ? "按单位登记付款" : `登记本次${label}`}>{byCarrier ? "按单位登记付款" : `登记${label}`}</Button></Popover></span>;
+    </div>}><Button size="small" type="link" aria-label={byCarrier ? "登记付款" : `登记本次${label}`}>{byCarrier ? "登记付款" : `登记${label}`}</Button></Popover></span>;
 }
 export function FinanceReceiptModal({ record, onSaved, onClose, deposit = false, editable = true }: {
   record: ReceiptAccount; onSaved: () => void; onClose: () => void; deposit?: boolean; editable?: boolean;

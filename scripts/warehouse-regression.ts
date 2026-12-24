@@ -773,6 +773,8 @@ async function main() {
   assert.equal(carriers.owners.length, 1);
   assert.equal(carriers.owners[0]!.owner_name, carrier.name);
   assert.equal(carriers.owners[0]!.count, 2);
+  assert.equal(carriers.owners[0]!.quantity, carriers.summary.quantity);
+  assert.ok(Number(carriers.owners[0]!.quantity) > 0);
   assert.equal(Number(carriers.owners[0]!.outstanding), 12.34);
   const payPath = `/finance/freight/${carrier.id}/payments`;
   const recordPath = payPath + "?start=2026-12-11&end=2026-12-11";

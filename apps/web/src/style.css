@@ -50,23 +50,22 @@ body {
   overflow: hidden;
 }
 .brand-mark {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
-  position: relative;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
+  padding: 2px;
   overflow: hidden;
-  background: #f4f8f7;
+  background: #ffffff;
   border-radius: var(--ant-border-radius);
 }
 .brand-mark img {
   display: block;
-  position: absolute;
-  /* Keep the original aspect ratio and crop before the bitmap lettering. */
-  width: 300%;
+  width: 100%;
   height: 100%;
-  max-width: none;
-  left: -1px;
+  object-fit: contain;
 }
 .brand-name {
   font-size: 18px;

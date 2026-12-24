@@ -75,7 +75,7 @@ export function warehouseRecordColumns(page: WarehousePage, actions: (record: Do
   const actionWidth = compactActions ? 180 : 300;
   if (page === "inbound") {
     const fields = productionColumns(() => {}, () => null).filter((column) => column.key !== "actions");
-    const order = ["item", "spec", "batch", "variety", "lotNumber", "grade", "workshop", "warehouse", "gross", "tare", "quantity", "weight", "operator", "notes", "actualTime", "business_date"];
+    const order = ["item", "spec", "batch", "variety", "grade", "lotNumber", "workshop", "warehouse", "gross", "tare", "quantity", "weight", "operator", "notes", "actualTime", "business_date"];
     return [...order.flatMap((key) => fields.filter((column) => column.key === key)),
       { key: "actions", title: "操作", fixed: "right", width: actionWidth, render: (_, r) => actions(r) }];
   }
