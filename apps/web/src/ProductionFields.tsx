@@ -167,6 +167,7 @@ export function ProductionMaterials({
         <>
           <Divider titlePlacement="start">历史领料来源</Divider>
           <Table
+            bordered
             pagination={false}
             rowKey={(material) => `${material.issueId}:${material.lineIndex}`}
             dataSource={doc.payload.materials}

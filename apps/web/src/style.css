@@ -1,6 +1,7 @@
 body {
   margin: 0;
-  color: #21343b;
+  color: #1e293b;
+  background: #f1f5f9;
 }
 .app-sider {
   position: sticky;
@@ -86,14 +87,19 @@ body {
   align-items: center;
   justify-content: space-between;
   padding: 0 var(--ant-padding-lg);
-  border-bottom: 1px solid #e3e9eb;
-  height: 72px;
+  border-bottom: 1px solid #dce3ec;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+  height: 64px;
   line-height: normal;
 }
 .app-content {
-  padding: 30px var(--ant-padding-lg) 48px;
+  padding: 24px var(--ant-padding-lg) 48px;
   width: 100%;
   min-width: 0;
+}
+.app-content .ant-card {
+  border-color: #dce3ec;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 .app-workspace {
   min-width: 0;
@@ -102,6 +108,7 @@ body {
   min-width: 0;
   padding: var(--ant-padding-sm) var(--ant-padding-lg) 0;
   background: var(--ant-color-bg-container);
+  border-bottom: 1px solid #dce3ec;
 }
 .global-page-tabs > .ant-tabs-nav {
   margin-bottom: 0;
@@ -143,8 +150,48 @@ body {
   line-height: var(--ant-line-height);
   overflow-wrap: anywhere;
 }
+.ant-table,
+.ant-statistic-content,
+.ant-descriptions-item-content {
+  font-variant-numeric: tabular-nums;
+}
+.ant-table-thead > tr > th.ant-table-cell {
+  font-weight: 600;
+  border-bottom: 2px solid #cbd5e1;
+}
 .ant-table-tbody > tr > .ant-table-cell {
   vertical-align: middle;
+  transition: background-color 140ms ease;
+}
+/* Crisp alternating rows (works consistently with or without scroll.x measure row and fixed columns). */
+.ant-table-tbody > tr.ant-table-row:nth-child(even) > td.ant-table-cell {
+  background: #f6f8fb;
+}
+.ant-table-tbody > tr.ant-table-measure-row ~ tr.ant-table-row:nth-child(even) > td.ant-table-cell {
+  background: #ffffff;
+}
+.ant-table-tbody > tr.ant-table-measure-row ~ tr.ant-table-row:nth-child(odd) > td.ant-table-cell {
+  background: #f6f8fb;
+}
+.ant-table-tbody > tr.ant-table-row:hover > td.ant-table-cell,
+.ant-table-tbody > tr.ant-table-measure-row ~ tr.ant-table-row:hover > td.ant-table-cell {
+  background: #eaf1fb;
+}
+.ant-table-tbody > tr.ant-table-row-selected > td.ant-table-cell,
+.ant-table-tbody > tr.ant-table-measure-row ~ tr.ant-table-row-selected > td.ant-table-cell {
+  background: #e0ecfc;
+}
+.ant-table-tbody > tr.ant-table-row-selected:hover > td.ant-table-cell,
+.ant-table-tbody > tr.ant-table-measure-row ~ tr.ant-table-row-selected:hover > td.ant-table-cell {
+  background: #d2e3fa;
+}
+.ant-table-summary > tr > td {
+  background: #eef2f7;
+  font-weight: 600;
+  border-top: 1px solid #cbd5e1;
+}
+.ant-descriptions-bordered .ant-descriptions-item-label {
+  font-weight: 500;
 }
 .raw-in-line-value {
   overflow: hidden;
@@ -200,8 +247,8 @@ body {
 }
 .business-modal-body,
 .raw-in-list.ant-table-wrapper .ant-table-container .ant-table-body {
-  --business-scrollbar-thumb: #b5c5c5;
-  --business-scrollbar-thumb-hover: #a5bcbc;
+  --business-scrollbar-thumb: #cbd5e1;
+  --business-scrollbar-thumb-hover: #94a3b8;
 }
 /* Keep the native scrollbar styled when it comes into view below the sticky header. */
 .raw-in-list.ant-table-wrapper .ant-table-container .ant-table-body {
@@ -333,7 +380,7 @@ body {
 }
 .login-shell {
   min-height: 100dvh;
-  background: #edf3f3;
+  background: #eef2f7;
   padding: 24px;
 }
 .login-panel {
@@ -341,8 +388,9 @@ body {
   max-width: 100%;
   padding: 40px;
   background: #fff;
-  border: 1px solid #dce5e6;
-  border-radius: 8px;
+  border: 1px solid #d8e1ec;
+  border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.06);
 }
 .login-panel > .ant-space-item {
   min-width: 0;
@@ -366,6 +414,11 @@ body {
 }
 .ant-table-wrapper {
   background: #fff;
+  border-radius: 8px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+.ant-card .ant-table-wrapper {
+  box-shadow: none;
 }
 @media (max-width: 900px) {
   .app-content {

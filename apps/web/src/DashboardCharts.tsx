@@ -44,7 +44,7 @@ export function DashboardCharts({
   const { token } = theme.useToken();
   const [category, setCategory] = useState("raw");
   const container = useRef<HTMLDivElement>(null);
-  const colors = [token.colorPrimary, "#7a8bc7"];
+  const colors = [token.colorPrimary, "#94a3b8"];
   const flowColors = ["#16a34a", "#dc2626"];
   const dayCount = dayjs(end).diff(dayjs(start), "day") + 1;
   // Bound zero-filling for unusually long ranges; never truncate real aggregates.

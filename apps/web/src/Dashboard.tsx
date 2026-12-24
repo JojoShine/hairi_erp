@@ -96,6 +96,7 @@ function RankingTable({
       extra={<Typography.Text type="secondary">按净发货重量 · 前 5 名</Typography.Text>}
     >
       <Table
+        bordered
         rowKey={(row) => ("id" in row ? row.id : JSON.stringify([row.name, row.spec]))}
         size="middle"
         pagination={false}
@@ -135,6 +136,7 @@ function StockTable({ raw, balance, onView }: { raw: boolean; balance?: Balance;
       extra={<Typography.Link onClick={onView}>{raw ? "原料台账" : "库存查看"}</Typography.Link>}
     >
       <Table<StockItem>
+        bordered
         rowKey={row => JSON.stringify([row.name, row.spec])}
         size="middle"
         dataSource={items}

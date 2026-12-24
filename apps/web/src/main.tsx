@@ -66,16 +66,17 @@ const hairiLogo = new URL("./assets/hairi-logo.png", import.meta.url).href;
 dayjs.locale("zh-cn");
 const { Sider, Header, Content } = Layout;
 const sidebarPalette = {
-  background: "#173c3d",
-  text: "#dcebe7",
-  secondaryText: "#b7ceca",
-  hover: "#244d4b",
-  selected: "#2d6560",
-  focus: "#91d9cb",
+  background: "#141e30",
+  subBackground: "#0f1726",
+  text: "#cbd5e1",
+  secondaryText: "#94a3b8",
+  hover: "#1e2d47",
+  selected: "#2055b8",
+  focus: "#93c5fd",
 };
 const fieldFocusTokens = {
-  activeShadow: "0 0 0 2px rgba(18, 107, 104, 0.12)",
-  hoverBorderColor: "#6a9e98",
+  activeShadow: "0 0 0 2px rgba(32, 85, 184, 0.14)",
+  hoverBorderColor: "#5b84d6",
 };
 function Login() {
   const years = useResource<{ current: number; years: LunarYear[] }>("/auth/years");
@@ -373,7 +374,7 @@ function Shell() {
             <Typography.Text strong>运营工作台</Typography.Text>
             {user.lunarYear && (
               <Tooltip title={`${user.lunarYear.start} 至 ${user.lunarYear.end}`}>
-                <Tag color="green">农历 {user.lunarYear.year} 年</Tag>
+                <Tag color="blue">农历 {user.lunarYear.year} 年</Tag>
               </Tooltip>
             )}
           </Space>
@@ -458,26 +459,34 @@ createRoot(document.getElementById("root")!).render(
           controlHeight: 38,
           controlHeightSM: 24,
           controlHeightLG: 40,
-          colorPrimary: "#126b68",
-          colorInfo: "#126b68",
-          colorBgLayout: "#f2f5f6",
-          colorBorderSecondary: "#e3e9eb",
+          colorPrimary: "#2055b8",
+          colorInfo: "#2055b8",
+          colorTextBase: "#1e293b",
+          colorBgLayout: "#f1f5f9",
+          colorBorder: "#cbd5e1",
+          colorBorderSecondary: "#e2e8f0",
           borderRadius: 6,
           fontFamily:
             '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif',
         },
         components: {
-          Alert: { colorInfoBg: "#f3f8f7", colorInfoBorder: "#cfe3df" },
-          Button: { controlHeight: 32, colorPrimaryBorder: "#6a9e98" },
+          Alert: { colorInfoBg: "#f0f5ff", colorInfoBorder: "#bfd4fa" },
+          Button: { controlHeight: 32, colorPrimaryBorder: "#5b84d6" },
+          Card: { headerBg: "#fafbfd", actionsBg: "#fafbfd" },
+          Descriptions: {
+            labelBg: "#f3f6fa",
+            labelColor: "#334155",
+            colorSplit: "#dce3ec",
+          },
           Input: fieldFocusTokens,
           InputNumber: fieldFocusTokens,
           DatePicker: fieldFocusTokens,
           Pagination: { controlHeight: 32, itemSize: 32 },
           Menu: {
-            itemSelectedBg: "#e7f2f0",
-            itemSelectedColor: "#126b68",
+            itemSelectedBg: "#eaf1fb",
+            itemSelectedColor: "#2055b8",
             darkItemBg: sidebarPalette.background,
-            darkSubMenuItemBg: sidebarPalette.background,
+            darkSubMenuItemBg: sidebarPalette.subBackground,
             darkPopupBg: sidebarPalette.background,
             darkItemColor: sidebarPalette.text,
             darkItemHoverBg: sidebarPalette.hover,
@@ -488,20 +497,34 @@ createRoot(document.getElementById("root")!).render(
             boxShadowSecondary: "none",
           },
           Select: {
-            optionSelectedBg: "#e7f2f0",
-            optionActiveBg: "#f3f8f7",
-            controlItemBgActiveHover: "#dcece7",
-            hoverBorderColor: "#6a9e98",
-            activeOutlineColor: "rgba(18, 107, 104, 0.12)",
+            optionSelectedBg: "#eaf1fb",
+            optionActiveBg: "#f4f7fc",
+            controlItemBgActiveHover: "#dce7fa",
+            hoverBorderColor: "#5b84d6",
+            activeOutlineColor: "rgba(32, 85, 184, 0.14)",
           },
-          Statistic: { colorTextHeading: "#126b68" },
+          Statistic: {
+            titleFontSize: 13,
+            colorTextDescription: "#475569",
+            colorTextHeading: "#0f172a",
+          },
           Table: {
-            headerBg: "#eaf4f1",
-            headerColor: "#254d49",
-            stickyScrollBarBg: "#126b68",
-            rowSelectedBg: "#e9f6f2",
-            rowSelectedHoverBg: "#dcefe8",
+            headerBg: "#eef2f7",
+            headerColor: "#1e293b",
+            headerSplitColor: "#cbd5e1",
+            borderColor: "#dce3ec",
+            rowHoverBg: "#eaf1fb",
+            stickyScrollBarBg: "#2055b8",
+            rowSelectedBg: "#e0ecfc",
+            rowSelectedHoverBg: "#d2e3fa",
+            footerBg: "#f4f7fb",
             selectionColumnWidth: 32,
+          },
+          Tabs: {
+            cardBg: "#f8fafc",
+            itemColor: "#475569",
+            itemHoverColor: "#2055b8",
+            itemSelectedColor: "#2055b8",
           },
           Layout: {
             headerBg: "#ffffff",

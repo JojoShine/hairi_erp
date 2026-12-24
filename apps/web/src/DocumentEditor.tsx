@@ -1071,6 +1071,7 @@ export function DocumentEditor({
             </Space>
             <ErrorState error={inventory.error} />
             <Table<Lot>
+              bordered
               rowKey="id"
               size="small"
               loading={inventory.loading}
@@ -1103,6 +1104,7 @@ export function DocumentEditor({
             <Form.List name="lines">
               {() => (
                 <Table<Lot>
+                  bordered
                   rowKey="id"
                   dataSource={selectedStock}
                   className={kind === "shipment" ? "shipment-lines" : undefined}
@@ -1359,7 +1361,7 @@ function CardLine({
       style={{
         width: "100%",
         marginBottom: 16,
-        borderBottom: "1px solid #e7ecee",
+        borderBottom: "1px solid #e2e8f0",
       }}
     >
       <Space style={{ marginBottom: 12 }}>

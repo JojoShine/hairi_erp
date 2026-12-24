@@ -73,6 +73,7 @@ export function RawReturnLineTable({
       <Form.List name="lines">
         {() => (
           <Table<RawReturnLine>
+            bordered
             rowKey={(line) => String(line.sourceLine)}
             size="small"
             loading={loading}
