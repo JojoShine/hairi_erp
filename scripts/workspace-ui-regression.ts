@@ -1557,6 +1557,7 @@ async function checkStoreAndRendering() {
   const returnInboundForm = renderToStaticMarkup(React.createElement(App, null, React.createElement(ReturnInboundForm)));
   assert.match(returnInboundForm, /关联发货单（可选）[\s\S]*带入发货明细/);
   assert.match(returnInboundForm, /品种[\s\S]*等级[\s\S]*每件筒管数量/);
+  assert.match(returnInboundForm, /ant-form-item-required"[^>]*title="每件筒管数量"/);
   assert.doesNotMatch(returnInboundForm, /外部批号/);
   const returnInbound: Document = { ...combinedShipment, kind: "return_in", payload: {
     ...combinedShipment.payload, kind: "return_in", returnShipmentId: shipmentRecord.id,

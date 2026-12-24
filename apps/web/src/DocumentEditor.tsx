@@ -902,7 +902,11 @@ export function DocumentEditor({
                               </Form.Item>
                             </Col>
                             <Col span={8}>
-                              <Form.Item name={[field.name, "lotNumber"]} label="每件筒管数量">
+                              <Form.Item
+                                name={[field.name, "lotNumber"]}
+                                label="每件筒管数量"
+                                rules={[{ required: true, message: "请填写每件筒管数量" }]}
+                              >
                                 <PrecisionInputNumber<string>
                                   stringMode
                                   min="0"

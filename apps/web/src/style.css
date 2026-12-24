@@ -43,7 +43,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: var(--ant-margin-xs);
+  gap: 10px;
   padding: 24px 16px 8px;
   min-height: 76px;
   white-space: nowrap;
@@ -54,8 +54,8 @@ body {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 32px;
-  height: 32px;
+  width: 40px;
+  height: 40px;
   padding: 2px;
   overflow: hidden;
   background: #ffffff;
@@ -350,11 +350,13 @@ body {
 .login-brand {
   display: flex;
   align-items: center;
-  gap: var(--ant-margin-xs);
+  gap: 14px;
 }
 .login-brand .brand-mark {
-  width: 36px;
-  height: 36px;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  background: transparent;
 }
 .login-brand-name.ant-typography {
   margin: 0;
