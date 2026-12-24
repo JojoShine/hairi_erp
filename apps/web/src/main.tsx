@@ -84,87 +84,133 @@ function Login() {
   const [error, setError] = useState("");
   const setSession = useStore((s) => s.setSession);
   return (
-    <Flex align="center" justify="center" className="login-shell">
-      <Space orientation="vertical" size={24} className="login-panel">
-        <div className="login-brand">
-          <span className="brand-mark">
+    <div className="login-shell">
+      <aside className="login-aside">
+        <svg
+          className="login-aside-art"
+          viewBox="0 0 640 720"
+          preserveAspectRatio="xMidYMid slice"
+          aria-hidden="true"
+        >
+          <defs>
+            <linearGradient id="loginFiberBlue" x1="0%" y1="100%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#3b82f6" stopOpacity="0.06" />
+              <stop offset="52%" stopColor="#60a5fa" stopOpacity="0.4" />
+              <stop offset="100%" stopColor="#93c5fd" stopOpacity="0.06" />
+            </linearGradient>
+            <linearGradient id="loginFiberRed" x1="0%" y1="100%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#ef4444" stopOpacity="0" />
+              <stop offset="50%" stopColor="#ef4444" stopOpacity="0.3" />
+              <stop offset="100%" stopColor="#ef4444" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          <path
+            d="M-40 580 C 140 470, 270 610, 450 430 C 540 340, 600 250, 680 205"
+            fill="none"
+            stroke="url(#loginFiberBlue)"
+            strokeWidth="2.4"
+          />
+          <path
+            d="M-40 612 C 165 505, 295 642, 480 468 C 565 385, 618 302, 680 264"
+            fill="none"
+            stroke="url(#loginFiberBlue)"
+            strokeWidth="1.5"
+          />
+          <path
+            d="M-40 644 C 190 540, 320 668, 508 506 C 588 435, 634 360, 680 326"
+            fill="none"
+            stroke="url(#loginFiberRed)"
+            strokeWidth="2"
+          />
+          <circle cx="540" cy="110" r="190" fill="none" stroke="rgba(148,163,184,0.08)" strokeWidth="1" />
+          <circle cx="540" cy="110" r="260" fill="none" stroke="rgba(148,163,184,0.045)" strokeWidth="1" />
+        </svg>
+        <div className="login-aside-brand">
+          <span className="login-logo-box">
             <img src={hairiLogo} alt="" width={512} height={512} />
           </span>
-          <div>
+          <Typography.Title level={1} className="login-aside-title">
+            海日化纤
+          </Typography.Title>
+          <p className="login-aside-sub">企业资源管理 ERP</p>
+        </div>
+        <div className="login-aside-footer">
+          <p className="login-aside-tagline">连接原料、生产、仓储与经营往来</p>
+          <p className="login-aside-meta">单公司 · 人民币 · 北京时间</p>
+        </div>
+      </aside>
+      <main className="login-main">
+        <Space orientation="vertical" size={24} className="login-panel">
+          <div className="login-heading">
             <Typography.Title level={2} className="login-brand-name">
-              海日化纤
+              账号登录
             </Typography.Title>
             <Typography.Text type="secondary">
-              企业资源管理 ERP
+              进入海日化纤运营工作台
             </Typography.Text>
           </div>
-        </div>
-        <Typography.Text type="secondary">
-          连接原料、生产、仓储与经营往来
-        </Typography.Text>
-        {error && <Alert type="error" title={error} showIcon />}
-        {years.error && <Alert type="error" title={years.error} action={<Button onClick={years.refresh}>重试</Button>} />}
-        {years.data ? <Form
-          layout="vertical"
-          initialValues={{ lunarYear: years.data.current }}
-          onFinish={async (v: { username: string; password: string; lunarYear: number }) => {
-            setBusy(true);
-            setError("");
-            try {
-              const { token } = await send<{ token: string }>("/auth/login", v);
-              const user = await api<User>("/auth/me", { headers: { Authorization: `Bearer ${token}` } });
-              setSession(token, user);
-            } catch (e) {
-              setError(e instanceof Error ? e.message : "登录失败");
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          <Form.Item
-            name="lunarYear"
-            label="农历年度"
-            rules={[{ required: true, message: "请选择农历年度" }]}
+          {error && <Alert type="error" title={error} showIcon />}
+          {years.error && <Alert type="error" title={years.error} action={<Button onClick={years.refresh}>重试</Button>} />}
+          {years.data ? <Form
+            layout="vertical"
+            initialValues={{ lunarYear: years.data.current }}
+            onFinish={async (v: { username: string; password: string; lunarYear: number }) => {
+              setBusy(true);
+              setError("");
+              try {
+                const { token } = await send<{ token: string }>("/auth/login", v);
+                const user = await api<User>("/auth/me", { headers: { Authorization: `Bearer ${token}` } });
+                setSession(token, user);
+              } catch (e) {
+                setError(e instanceof Error ? e.message : "登录失败");
+              } finally {
+                setBusy(false);
+              }
+            }}
           >
-            <Select
+            <Form.Item
+              name="lunarYear"
+              label="农历年度"
+              rules={[{ required: true, message: "请选择农历年度" }]}
+            >
+              <Select
+                size="large"
+                showSearch={{ optionFilterProp: "value" }}
+                placeholder="请选择农历年度"
+                options={years.data.years.map(({ year, start, end }) => ({
+                  value: year,
+                  label: `${year} 年（${start} 至 ${end}）`,
+                }))}
+              />
+            </Form.Item>
+            <Form.Item
+              name="username"
+              label="用户名"
+              rules={[{ required: true, message: "请输入用户名" }]}
+            >
+              <Input autoComplete="username" size="large" placeholder="请输入用户名" />
+            </Form.Item>
+            <Form.Item
+              name="password"
+              label="密码"
+              rules={[{ required: true, message: "请输入密码" }]}
+            >
+              <Input.Password autoComplete="current-password" size="large" placeholder="请输入密码" />
+            </Form.Item>
+            <Button
+              htmlType="submit"
+              type="primary"
+              block
               size="large"
-              showSearch={{ optionFilterProp: "value" }}
-              placeholder="请选择农历年度"
-              options={years.data.years.map(({ year, start, end }) => ({
-                value: year,
-                label: `${year} 年（${start} 至 ${end}）`,
-              }))}
-            />
-          </Form.Item>
-          <Form.Item
-            name="username"
-            label="用户名"
-            rules={[{ required: true, message: "请输入用户名" }]}
-          >
-            <Input autoComplete="username" size="large" placeholder="请输入用户名" />
-          </Form.Item>
-          <Form.Item
-            name="password"
-            label="密码"
-            rules={[{ required: true, message: "请输入密码" }]}
-          >
-            <Input.Password autoComplete="current-password" size="large" placeholder="请输入密码" />
-          </Form.Item>
-          <Button
-            htmlType="submit"
-            type="primary"
-            block
-            size="large"
-            loading={busy}
-          >
-            登录系统
-          </Button>
-        </Form> : years.loading && <Spin />}
-        <Typography.Text type="secondary">
-          单公司 · 人民币 · 北京时间
-        </Typography.Text>
-      </Space>
-    </Flex>
+              className="login-submit"
+              loading={busy}
+            >
+              登录系统
+            </Button>
+          </Form> : years.loading && <Spin />}
+        </Space>
+      </main>
+    </div>
   );
 }
 function Shell() {
